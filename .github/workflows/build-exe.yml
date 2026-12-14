@@ -13,7 +13,8 @@ permissions:
 
 concurrency:
   group: build-exe-${{ github.ref }}
-  cancel-in-progress: true
+  # Kolejne commity nie anulują trwającego buildu (APK padało przez anulowanie).
+  cancel-in-progress: false
 
 env:
   GODOT_VERSION: 4.7.2-stable
@@ -194,7 +195,7 @@ jobs:
     name: Eksport Android APK + publikacja v1.0
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - name: Pobierz kod
         uses: actions/checkout@v4
@@ -205,23 +206,46 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Android SDK (cmdline-tools, build-tools 34, platform 34)
+      # UWAGA: bez jawnej listy pakietów setup-android v3 próbuje instalować
+      # przestarzały pakiet "tools", którego sdkmanager już nie znajduje
+      # (Failed to find package 'tools'). Lista jawna, bez "tools".
+      # Godot 4.7.2 celuje w API 36 / build-tools 36.1.0, starsze wersje
+      # zostają dla zgodności szablonu eksportu bez Gradle.
+      - name: Android SDK (pakiety jawne, bez przestarzałego tools)
         uses: android-actions/setup-android@v3
+        with:
+          accept-android-sdk-licenses: true
+          packages: >-
+            cmdline-tools;latest
+            platform-tools
+            build-tools;34.0.0
+            build-tools;35.0.1
+            build-tools;36.1.0
+            platforms;android-34
+            platforms;android-35
+            platforms;android-36
+            cmake;3.10.2.4988404
+            ndk;29.0.14206865
 
-      - name: Pakiety Android SDK
+      - name: Weryfikacja Android SDK i JDK
         run: |
           set -euo pipefail
+          export ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          test -n "$ANDROID_SDK_ROOT"
+          test -x "$ANDROID_SDK_ROOT/platform-tools/adb"
+          test -x "$ANDROID_SDK_ROOT/build-tools/36.1.0/apksigner"
+          test -n "${JAVA_HOME:-}"
+          java -version
+          echo "JAVA_HOME=$JAVA_HOME ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
           yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager "platform-tools" "build-tools;34.0.0" "platforms;android-34"
-          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
-          ls "$ANDROID_SDK_ROOT/build-tools/34.0.0" | head
 
       - name: Cache pobrań Godota (edytor + export templates)
         id: godot-cache
         uses: actions/cache@v4
         with:
           path: ~/godot-downloads
-          key: godot-4.7.2-stable-linux-x86_64-templates-v1
+          key: godot-4.7.2-stable-linux-x86_64-templates-android-v1
 
       - name: Pobierz Godot 4.7.2 i export templates
         if: steps.godot-cache.outputs.cache-hit != 'true'
@@ -262,6 +286,12 @@ jobs:
           # Preset ma placeholder; podstawiamy absolutną ścieżkę keystore'a z CI.
           sed -i "s|__DEBUG_KEYSTORE__|$keystore|g" export_presets.cfg
           grep -n "keystore/" export_presets.cfg
+          if grep -q "__DEBUG_KEYSTORE__" export_presets.cfg; then
+            echo "::error::Placeholder keystore nie został podmieniony."
+            exit 1
+          fi
+          test -s "$keystore"
+          keytool -list -keystore "$keystore" -storepass android -alias androiddebugkey >/dev/null
           mkdir -p "$HOME/.config/godot"
           for f in editor_settings-4.7.tres editor_settings-4.tres; do
             cat > "$HOME/.config/godot/$f" <<SETTINGS
@@ -288,6 +318,14 @@ jobs:
           fi
 
       - name: Eksport CarEdit.apk (Android, release, arm64)
+        env:
+          # Zapasowo obok editor_settings i presetu: ścieżki keystore z CI.
+          GODOT_ANDROID_KEYSTORE_DEBUG_PATH: ${{ github.workspace }}/debug.keystore
+          GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
+          GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
+          GODOT_ANDROID_KEYSTORE_RELEASE_PATH: ${{ github.workspace }}/debug.keystore
+          GODOT_ANDROID_KEYSTORE_RELEASE_USER: androiddebugkey
+          GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD: android
         run: |
           set -euo pipefail
           mkdir -p build
@@ -308,8 +346,10 @@ jobs:
             echo "::error::CarEdit.apk jest podejrzanie mały ($size bajtów)."
             exit 1
           fi
-          "$ANDROID_SDK_ROOT/build-tools/34.0.0/apksigner" verify --verbose build/CarEdit.apk
-          "$ANDROID_SDK_ROOT/build-tools/34.0.0/aapt" dump badging build/CarEdit.apk | head -5
+          "$ANDROID_SDK_ROOT/build-tools/36.1.0/apksigner" verify --verbose build/CarEdit.apk
+          "$ANDROID_SDK_ROOT/build-tools/36.1.0/aapt" dump badging build/CarEdit.apk > "$RUNNER_TEMP/badging.txt"
+          head -5 "$RUNNER_TEMP/badging.txt"
+          grep -q "package: name='pl.toniebanan.caredit'" "$RUNNER_TEMP/badging.txt"
           ls -lh build/
 
       - name: Artefakt (kopia zapasowa buildu)
