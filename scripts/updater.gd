@@ -69,8 +69,10 @@ static func pick_latest_stable(releases: Array, current: String = GAME_VERSION) 
 	return best
 
 static func download_url(release: Dictionary) -> String:
+	# Na telefonie pobieramy APK, na Windows exe; nigdy odwrotnie.
+	var wanted := "CarEdit.apk" if OS.has_feature("android") else "CarEdit.exe"
 	for asset in release.get("assets", []):
-		if typeof(asset) == TYPE_DICTIONARY and str(asset.get("name", "")) == "CarEdit.exe":
+		if typeof(asset) == TYPE_DICTIONARY and str(asset.get("name", "")) == wanted:
 			return str(asset.get("browser_download_url", ""))
 	return str(release.get("html_url", "https://github.com/ToNieBanan/CarEdit/releases"))
 

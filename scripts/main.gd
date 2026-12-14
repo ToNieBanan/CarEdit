@@ -195,24 +195,28 @@ func build_environment() -> void:
 	env.background_mode = Environment.BG_SKY
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.55, 0.62, 0.72)
-	env.ambient_light_energy = 0.55
+	env.ambient_light_energy = 0.34
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.tonemap_exposure = 1.05
+	env.tonemap_exposure = 0.98
 	env.fog_enabled = true
 	env.fog_light_color = Color(0.78, 0.86, 0.94)
-	env.fog_density = 0.0009
+	env.fog_density = 0.0005
 	env.glow_enabled = true
 	env.glow_intensity = 0.25
 	env.adjustment_enabled = true
-	env.adjustment_saturation = 1.18
+	env.adjustment_saturation = 1.12
 	env.adjustment_contrast = 1.06
 	we.environment = env
 	add_child(we)
 	var sun := DirectionalLight3D.new()
 	sun_light = sun
 	sun.rotation_degrees = Vector3(-52, -35, 0)
-	sun.light_energy = 1.15
+	sun.light_energy = 1.35
+	sun.shadow_opacity = 0.72
+	sun.directional_shadow_split_1 = 0.08
+	sun.directional_shadow_split_2 = 0.22
+	sun.directional_shadow_split_3 = 0.5
 	sun.light_color = Color(1, 0.96, 0.88)
 	sun.shadow_enabled = true
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
@@ -227,9 +231,9 @@ func build_city() -> void:
 	var world := Node3D.new()
 	world.name = "Miasto"
 	add_child(world)
-	var grass := mat(Color(0.2, 0.48, 0.22), 0, 1)
-	var asphalt := mat(Color(0.16, 0.16, 0.18), 0, 0.95)
-	var sidewalk := mat(Color(0.62, 0.62, 0.64), 0, 0.9)
+	var grass := mat(Color(0.14, 0.38, 0.16), 0, 1)
+	var asphalt := mat(Color(0.09, 0.09, 0.11), 0, 0.95)
+	var sidewalk := mat(Color(0.45, 0.45, 0.47), 0, 0.9)
 	box(world, Vector3(0, -0.06, 0), Vector3(280, 0.1, 200), grass, "Trawa")
 	# Drogi: główna wzdłuż X i poprzeczna wzdłuż Z.
 	box(world, Vector3(0, 0.0, 0), Vector3(260, 0.06, 11), asphalt, "DrogaGlowna")
@@ -237,6 +241,23 @@ func build_city() -> void:
 	box(world, Vector3(0, 0.01, 6.2), Vector3(260, 0.07, 1.6), sidewalk, "Chodnik")
 	box(world, Vector3(0, 0.01, -6.2), Vector3(260, 0.07, 1.6), sidewalk, "Chodnik")
 	var line_m := mat(Color(0.95, 0.95, 0.9), 0, 0.6)
+	for ez in [-5.15, 5.15]:
+		box(world, Vector3(0, 0.045, ez), Vector3(260, 0.02, 0.18), line_m, "LiniaKrawedzi")
+	for ex in [52.85, 63.15]:
+		box(world, Vector3(ex, 0.045, 0), Vector3(0.18, 0.02, 170), line_m, "LiniaKrawedzi")
+	for cz in [-7.05, 7.05]:
+		box(world, Vector3(0, 0.09, cz), Vector3(260, 0.16, 0.22), mat(Color(0.48, 0.48, 0.5), 0, 0.9), "Krawężnik")
+	for jx in range(-128, 129, 4):
+		for jz in [-6.2, 6.2]:
+			box(world, Vector3(jx, 0.055, jz), Vector3(0.06, 0.012, 1.55), mat(Color(0.42, 0.42, 0.44), 0, 0.95), "FugaChodnika")
+	var grass_rng := RandomNumberGenerator.new()
+	grass_rng.seed = 991
+	for i in range(90):
+		var gx := grass_rng.randf_range(-130, 130)
+		var gz := grass_rng.randf_range(-92, 92)
+		if absf(gz) < 8.5 or absf(gx - 58) < 8.5:
+			continue
+		box(world, Vector3(gx, 0.015, gz), Vector3(grass_rng.randf_range(2.0, 5.0), 0.025, grass_rng.randf_range(1.5, 4.0)), mat(Color(0.16 + grass_rng.randf() * 0.1, 0.42 + grass_rng.randf() * 0.16, 0.18), 0, 1), "LatkaTrawy")
 	for x in range(-125, 126, 6):
 		box(world, Vector3(x, 0.045, 0), Vector3(2.6, 0.02, 0.22), line_m, "LiniaDrogi")
 	for z in range(-80, 81, 6):
@@ -268,10 +289,23 @@ func build_city() -> void:
 		var tz := tree_rng.randf_range(-85, 85)
 		if absf(tz) < 10 or absf(tx - 58) < 10:
 			continue
+		var in_building := false
+		for bp in [POS_GARAGE, POS_SHOP, POS_BANK, POS_WASH, POS_STATION]:
+			if absf(tx - bp.x) < 17.0 and absf(tz - bp.z) < 14.0:
+				in_building = true
+		if in_building or (tz > 12.0 and tx > -32.0 and tx < 40.0 and tz < 44.0) or (tz < -28.0 and tx > 16.0 and tx < 88.0 and tz > -46.0):
+			continue
 		var h := tree_rng.randf_range(2.2, 3.4)
 		cyl(world, Vector3(tx, h / 2.0, tz), 0.16, h, trunk_m, "PienDrzewa")
-		Factory.sphere(world, Vector3(tx, h + 1.0, tz), tree_rng.randf_range(1.2, 1.7), leaf_m if i % 2 == 0 else leaf2_m, "KoronaDrzewa")
-		Factory.sphere(world, Vector3(tx + 0.7, h + 0.55, tz + 0.3), 0.85, leaf2_m, "KoronaDrzewa")
+		if i % 4 == 3:
+			for lvl in range(3):
+				cyl(world, Vector3(tx, h * 0.62 + float(lvl) * 0.85, tz), 1.25 - float(lvl) * 0.32, 1.15, leaf_m, "Choinka", Vector3.ZERO, 14)
+		else:
+			cyl(world, Vector3(tx + 0.28, h - 0.25, tz), 0.07, 1.1, trunk_m, "GalazDrzewa", Vector3(0, 0, -0.65))
+			cyl(world, Vector3(tx - 0.28, h - 0.35, tz + 0.1), 0.06, 1.0, trunk_m, "GalazDrzewa", Vector3(0.3, 0, 0.65))
+			Factory.sphere(world, Vector3(tx, h + 1.0, tz), tree_rng.randf_range(1.2, 1.7), leaf_m if i % 2 == 0 else leaf2_m, "KoronaDrzewa", Vector3(1.08, 0.92, 1.0))
+			Factory.sphere(world, Vector3(tx + 0.75, h + 0.55, tz + 0.3), 0.85, leaf2_m, "KoronaDrzewa")
+			Factory.sphere(world, Vector3(tx - 0.72, h + 0.62, tz - 0.28), 0.78, leaf_m, "KoronaDrzewa")
 	# Lampy uliczne.
 	var lamp_m := mat(Color(0.25, 0.27, 0.3), 0.7, 0.4)
 	for x in range(-110, 121, 22):
@@ -288,12 +322,21 @@ func build_city() -> void:
 		var bz := -62.0 if i % 2 == 0 else 64.0
 		var bh := 16.0 + float(i % 4) * 5.0
 		box(world, Vector3(bx, bh / 2.0, bz), Vector3(16, bh, 13), mat(block_colors[i % 4], 0, 0.85), "Blok", Vector3.ZERO, true)
+		box(world, Vector3(bx, bh + 0.28, bz), Vector3(16.7, 0.55, 13.7), mat(Color(0.34, 0.32, 0.34), 0, 0.9), "DachBloku")
+		box(world, Vector3(bx, 1.35, bz + (6.58 if bz < 0 else -6.58)), Vector3(2.2, 2.7, 0.12), mat(Color(0.28, 0.2, 0.14), 0, 0.8), "WejscieBloku")
+		box(world, Vector3(bx, 2.95, bz + (6.95 if bz < 0 else -6.95)), Vector3(3.0, 0.16, 1.0), mat(Color(0.45, 0.45, 0.48), 0, 0.85), "DaszekBloku")
 		if window_material == null:
 			window_material = mat(Color(0.65, 0.8, 0.95), 0.6, 0.2, 0.15)
 		var win_m := window_material
 		for wy in range(2, int(bh) - 1, 3):
 			for wx in range(-6, 7, 3):
-				box(world, Vector3(bx + wx, wy, bz + (6.56 if bz < 0 else -6.56)), Vector3(1.5, 1.7, 0.08), win_m, "OknoBloku")
+				var wz := bz + (6.56 if bz < 0 else -6.56)
+				box(world, Vector3(bx + wx, wy, wz), Vector3(1.66, 1.86, 0.06), mat(Color(0.94, 0.94, 0.92), 0, 0.75), "RamaOknaBloku")
+				box(world, Vector3(bx + wx, wy, wz + (0.03 if bz < 0 else -0.03)), Vector3(1.5, 1.7, 0.08), win_m, "OknoBloku")
+				box(world, Vector3(bx + wx, wy, wz + (0.075 if bz < 0 else -0.075)), Vector3(0.07, 1.7, 0.03), mat(Color(0.94, 0.94, 0.92), 0, 0.75), "SzczeblinaBloku")
+				if (wx + wy + i) % 3 == 0:
+					box(world, Vector3(bx + wx, wy - 1.02, wz + (0.42 if bz < 0 else -0.42)), Vector3(2.1, 0.12, 0.85), mat(Color(0.55, 0.55, 0.58), 0, 0.85), "BalkonBloku")
+					box(world, Vector3(bx + wx, wy - 0.58, wz + (0.82 if bz < 0 else -0.82)), Vector3(2.1, 0.78, 0.06), mat(Color(0.3, 0.32, 0.36), 0.6, 0.5), "BalustradaBalkonu")
 	# Przejścia dla pieszych, znaki 50, pachołki, krzewy i chmury.
 	for cx in [-52.0, -6.0, 34.0]:
 		for i in range(6):
@@ -438,6 +481,13 @@ func build_shop(world: Node3D) -> void:
 			box(world, base + Vector3(sx * 2.75, 1.3, 0), Vector3(0.1, 2.6, 0.9), shelf_m, "RegalBok")
 		box(world, base + Vector3(0, 2.82, 0.3), Vector3(3.4, 0.44, 0.06), mat(Color(0.16, 0.3, 0.55), 0, 0.6), "TablicaDzialu")
 		sign_label(world, base + Vector3(0, 2.82, 0.36), dept, 76, Color(1, 0.95, 0.6))
+		for hx in [-1.4, 1.4]:
+			cyl(world, base + Vector3(hx, 3.65, 0.3), 0.018, 1.25, shelf_m, "LinkaTablicy")
+		for lvl2 in range(3):
+			for slot2 in range(5):
+				var fill_c := Color.from_hsv(fmod(float(di * 7 + lvl2 * 3 + slot2) * 0.137, 1.0), 0.32, 0.72)
+				box(world, base + Vector3(-2.3 + float(slot2) * 1.15, 0.72 + float(lvl2) * 0.85, -0.3), Vector3(0.72, 0.46, 0.3), mat(fill_c, 0.15, 0.7), "ZapasNaPolce")
+				box(world, base + Vector3(-2.3 + float(slot2) * 1.15, 0.72 + float(lvl2) * 0.85, -0.14), Vector3(0.5, 0.28, 0.015), mat(Color.WHITE, 0, 0.65), "EtykietaZapasa")
 		colliders.append(Rect2(base.x - 2.9, base.z - 0.55, 5.8, 1.1))
 		var dept_items: Array = by_dept.get(dept, [])
 		for ii in range(dept_items.size()):
@@ -573,9 +623,9 @@ func build_bank(world: Node3D) -> void:
 	box(world, counter + Vector3(0, 0.6, 0), Vector3(7, 1.2, 1.1), mat(Color(0.45, 0.3, 0.16), 0, 0.7), "LadaBanku", Vector3.ZERO, true)
 	box(world, counter + Vector3(0, 2.1, 0), Vector3(7, 1.7, 0.06), glass, "SzybaOkienka")
 	box(world, counter + Vector3(0, 3.35, 0.35), Vector3(4.6, 0.62, 0.07), mat(Color(0.14, 0.4, 0.26), 0, 0.6), "TablicaOkienka")
-	sign_label(world, counter + Vector3(0, 3.35, 0.42), "OKIENKO — POŻYCZKI", 76, Color(1, 0.98, 0.85))
+	sign_label(world, counter + Vector3(0, 3.35, 0.42), "OKIENKO — POŻYCZKI", 92, Color(1, 0.98, 0.85))
 	var banker := make_person(world, counter + Vector3(0, 0, -1.2), Color(0.15, 0.25, 0.55))
-	sign_label(banker, Vector3(0, 2.25, 0), "Witam w banku! Pożyczka z umową i terminem.", 50, Color.WHITE)
+	sign_label(banker, Vector3(0, 2.25, 0), "Witam w banku!\nPożyczka z umową i terminem.", 84, Color(0.08, 0.35, 0.2))
 	for i in range(4):
 		var chair := POS_BANK + Vector3(6.2, 0, -1.5 + float(i) * 1.4)
 		box(world, chair + Vector3(0, 0.48, 0), Vector3(0.85, 0.1, 0.85), mat(Color(0.25, 0.45, 0.75), 0, 0.8), "KrzesloPoczekalni")
@@ -678,7 +728,7 @@ func build_houses(world: Node3D) -> void:
 		box(world, pos + Vector3(0, 0.03, door_side * 7.5), Vector3(4.5, 0.06, 6), mat(Color(0.52, 0.52, 0.54), 0, 0.95), "PodjazdDomu")
 		var npc := make_person(world, pos + Vector3(0, 0, door_side * 2.5), Color.from_hsv(float(i) / 12.0, 0.6, 0.85))
 		npc.visible = false
-		var bubble := sign_label(npc, Vector3(0, 2.45, 0), "", 58, Color.WHITE)
+		var bubble := sign_label(npc, Vector3(0, 2.45, 0), "", 84, Color.WHITE)
 		bubble.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		bubble.pixel_size = 0.0032
 		houses.append({"pos": pos, "door_pos": door_pos, "door_side": door_side, "neighbor": nb, "npc": npc, "bubble": bubble, "out": false, "door": door_pivot})
@@ -741,27 +791,50 @@ func hud_label(parent: Node, pos: Vector2, size: int, color: Color = Color.WHITE
 func build_hud() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
-	hud_money = hud_label(layer, Vector2(16, 8), 22, Color(1, 0.9, 0.35))
-	hud_money.size = Vector2(900, 30)
-	hud_goal = hud_label(layer, Vector2(16, 40), 18, Color(0.85, 0.95, 1))
-	hud_goal.size = Vector2(900, 26)
-	hud_message = hud_label(layer, Vector2(16, 74), 20, Color.WHITE)
+	var top_bar := Panel.new()
+	top_bar.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	top_bar.offset_bottom = 68
+	var top_style := StyleBoxFlat.new()
+	top_style.bg_color = Color(0.02, 0.04, 0.08, 0.78)
+	top_style.border_color = Color(1, 0.85, 0.25, 0.55)
+	top_style.border_width_bottom = 2
+	top_bar.add_theme_stylebox_override("panel", top_style)
+	layer.add_child(top_bar)
+	hud_money = hud_label(layer, Vector2(16, 6), 21, Color(1, 0.9, 0.35))
+	hud_money.size = Vector2(920, 28)
+	hud_money.clip_text = true
+	hud_goal = hud_label(layer, Vector2(16, 36), 17, Color(0.85, 0.95, 1))
+	hud_goal.size = Vector2(920, 26)
+	hud_goal.clip_text = true
+	hud_message = hud_label(layer, Vector2(16, 78), 19, Color.WHITE)
 	hud_message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	hud_message.size = Vector2(580, 90)
+	hud_message.size = Vector2(372, 118)
+	var msg_style := StyleBoxFlat.new()
+	msg_style.bg_color = Color(0.02, 0.04, 0.08, 0.66)
+	msg_style.set_corner_radius_all(12)
+	msg_style.set_content_margin_all(10)
+	hud_message.add_theme_stylebox_override("normal", msg_style)
+	hud_message.visible = false
 	hud_tooltip = hud_label(layer, Vector2(0, 0), 22, Color(1, 0.95, 0.55))
 	hud_tooltip.set_anchors_preset(Control.PRESET_CENTER)
 	hud_tooltip.offset_left = -300
 	hud_tooltip.offset_right = 300
-	hud_tooltip.offset_top = 120
-	hud_tooltip.offset_bottom = 190
+	hud_tooltip.offset_top = 84
+	hud_tooltip.offset_bottom = 154
+	var tip_style := StyleBoxFlat.new()
+	tip_style.bg_color = Color(0.02, 0.04, 0.08, 0.72)
+	tip_style.set_corner_radius_all(12)
+	tip_style.set_content_margin_all(8)
+	hud_tooltip.add_theme_stylebox_override("normal", tip_style)
+	hud_tooltip.visible = false
 	hud_tooltip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hud_tooltip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hud_speed = hud_label(layer, Vector2.ZERO, 22, Color.WHITE)
 	hud_speed.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	hud_speed.offset_left = -190
-	hud_speed.offset_right = 190
-	hud_speed.offset_top = -158
-	hud_speed.offset_bottom = -82
+	hud_speed.offset_left = -205
+	hud_speed.offset_right = 205
+	hud_speed.offset_top = -104
+	hud_speed.offset_bottom = -38
 	var speed_style := StyleBoxFlat.new()
 	speed_style.bg_color = Color(0.03, 0.06, 0.1, 0.72)
 	speed_style.border_color = Color(1, 0.85, 0.25, 0.75)
@@ -774,14 +847,19 @@ func build_hud() -> void:
 	hud_controls.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	hud_controls.offset_left = 10
 	hud_controls.offset_right = 1250
-	hud_controls.offset_top = -28
-	hud_controls.offset_bottom = -4
+	hud_controls.offset_top = -30
+	hud_controls.offset_bottom = -2
+	hud_controls.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var ctrl_style := StyleBoxFlat.new()
+	ctrl_style.bg_color = Color(0.02, 0.04, 0.08, 0.78)
+	ctrl_style.set_content_margin_all(5)
+	hud_controls.add_theme_stylebox_override("normal", ctrl_style)
 	hud_nav = hud_label(layer, Vector2.ZERO, 19, Color(0.65, 1, 0.75))
 	hud_nav.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	hud_nav.offset_left = -260
-	hud_nav.offset_right = 260
-	hud_nav.offset_top = 168
-	hud_nav.offset_bottom = 226
+	hud_nav.offset_left = -190
+	hud_nav.offset_right = 300
+	hud_nav.offset_top = 76
+	hud_nav.offset_bottom = 132
 	var nav_style := StyleBoxFlat.new()
 	nav_style.bg_color = Color(0.03, 0.1, 0.06, 0.68)
 	nav_style.set_corner_radius_all(12)
@@ -792,9 +870,9 @@ func build_hud() -> void:
 	minimap = Control.new()
 	minimap.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	minimap.offset_left = 14
-	minimap.offset_right = 146
-	minimap.offset_top = -410
-	minimap.offset_bottom = -278
+	minimap.offset_right = 150
+	minimap.offset_top = -196
+	minimap.offset_bottom = -44
 	layer.add_child(minimap)
 	minimap.draw.connect(draw_minimap)
 	# Panel zadań z boku.
@@ -802,8 +880,8 @@ func build_hud() -> void:
 	tasks_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	tasks_panel.offset_left = -332
 	tasks_panel.offset_right = -12
-	tasks_panel.offset_top = 74
-	tasks_panel.offset_bottom = 304
+	tasks_panel.offset_top = 76
+	tasks_panel.offset_bottom = 316
 	var tasks_style := StyleBoxFlat.new()
 	tasks_style.bg_color = Color(0.03, 0.06, 0.1, 0.78)
 	tasks_style.border_color = Color(1, 0.85, 0.25, 0.85)
@@ -922,9 +1000,16 @@ func play_sound(kind: String) -> void:
 
 func check_for_updates(manual: bool) -> void:
 	# Sprawdza GitHub Releases; brak internetu = cisza (ręcznie: komunikat).
+	# Updater pokazuje TYLKO stabilne wersje (beta/rc pomijane).
+	if has_meta("update_checking") and bool(get_meta("update_checking")):
+		if manual:
+			show_message("Sprawdzanie aktualizacji już trwa…")
+		return
+	set_meta("update_checking", true)
 	var http := HTTPRequest.new()
 	add_child(http)
 	http.request_completed.connect(func(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+		set_meta("update_checking", false)
 		http.queue_free()
 		if result != HTTPRequest.RESULT_SUCCESS or code != 200:
 			if manual:
@@ -943,12 +1028,16 @@ func check_for_updates(manual: bool) -> void:
 		update_banner.visible = true
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE)
 	var headers := PackedStringArray(["Accept: application/vnd.github+json", "User-Agent: CarEdit"])
-	if http.request(Updater.RELEASES_URL, headers) != OK and manual:
-		show_message("Nie udało się sprawdzić aktualizacji (brak internetu?).")
+	if http.request(Updater.RELEASES_URL, headers) != OK:
+		set_meta("update_checking", false)
+		http.queue_free()
+		if manual:
+			show_message("Nie udało się sprawdzić aktualizacji (brak internetu?).")
 
 func show_message(text: String) -> void:
 	if hud_message:
 		hud_message.text = text
+		hud_message.visible = text != ""
 	message_timer = 9.0
 
 func has_pending_mount() -> bool:
@@ -965,7 +1054,7 @@ func current_goal() -> String:
 	if has_pending_mount():
 		return "Samouczek 3/5: w garażu E → Montuj część właściwymi narzędziami"
 	if conversion_name == "" and task_reward_pending <= 0:
-		return "Samouczek 4/5: kup zadanie/przeróbkę w sklepie albo pracę u sąsiada (E przy drzwiach)"
+		return "Samouczek 4/5: w garażu E → Zadanie/przeróbka, albo praca u sąsiada (E przy drzwiach)"
 	if task_reward_pending > 0:
 		return "Samouczek 5/5: wsiądź (F), naciśnij J praca i odbierz nagrodę %d zł" % task_reward_pending
 	return "Kontrakt: " + str(contract.get("nazwa", "—")) + " — w aucie naciśnij J praca"
@@ -1072,12 +1161,13 @@ func update_hud() -> void:
 	var kmh := absf(speed) * 3.6
 	var gear_names := ["P", "R", "N", "D"]
 	var electric: bool = Logic.CARS[car_id]["elektryk"]
-	var energy := ("Bateria: %.0f%% • zasięg %.0f km" % [fuel, fuel * 3.2]) if electric else ("Paliwo: %.1f l • zasięg %.0f km" % [fuel, fuel * 12.0])
+	var tank: float = maxf(1.0, float(Logic.CARS[car_id]["bak"]))
+	var energy := ("Bateria: %.0f%% (%.0f kWh) • zasięg ok. %.1f km" % [fuel / tank * 100.0, fuel, fuel * 0.62]) if electric else ("Paliwo: %.1f l • zasięg ok. %.1f km" % [fuel, fuel * 0.5])
 	hud_speed.visible = in_car
 	hud_speed.text = "%.0f km/h  bieg %s • silnik %s\nlimit 50 • %s" % [
 		kmh, gear_names[gear], "ON" if engine_on else "OFF (przycisk I)", energy]
 	hud_controls.visible = not (touch_layer and touch_layer.visible)
-	hud_controls.text = "W AUCE: I silnik • 1-4 / przyciski P R N D • W/GAZ jedź • S/HAMULEC hamuj (cofa tylko R) • A/D skręt • F wysiądź • E akcja • H pomoc tylko gdy zakopany/bez paliwa" if in_car else "PIESZO: WASD/strzałki chodzenie • E akcja • F wsiądź do auta • C zmień auto w garażu • J praca • N telefon • V widok"
+	hud_controls.text = "AUTO: I silnik • 1-4 biegi P R N D • W gaz • S hamulec (cofa tylko R) • A/D skręt • Spacja ręczny • F wysiądź • E akcja • L światła • G klakson • V widok • H pomoc" if in_car else "PIESZO: WASD chodzenie • Shift sprint • E akcja • F wsiądź • C auto w garażu • J praca • N telefon • V widok • Tab zadania"
 	refresh_touch_controls()
 	hud_speed.add_theme_color_override("font_color", Color(1, 0.35, 0.3) if kmh > 55 else Color.WHITE)
 	var lines: Array = ["📋 ZADANIA"]
@@ -1088,9 +1178,9 @@ func update_hud() -> void:
 		lines.append("• Praca u sąsiada: %s — %d zł" % [str(neighbor_job.get("nazwa", "")), int(neighbor_job.get("zapłata", neighbor_job.get("zaplata", 0)))])
 	if conversion_name != "":
 		lines.append("• Przeróbka: " + conversion_name + " (J = praca)")
-	if build_stage >= 0 and build_stage < 17:
-		lines.append("• Budowa auta od zera: etap %d/17 (E w garażu)" % (build_stage + 1))
-	if tutorial_step > 2:
+	if build_stage >= 0 and build_stage < 12:
+		lines.append("• Budowa auta od zera: etap %d/12 (E w garażu)" % (build_stage + 1))
+	if table_placed and conversion_name != "" and task_reward_pending <= 0:
 		lines.append("✓ Samouczek ukończony")
 	lines.append("• Zarabiaj: zadania, sąsiedzi, kontrakty, sprzedaż auta")
 	hud_tasks.text = "\n".join(lines)
@@ -1152,9 +1242,15 @@ func handle_key(key: int) -> void:
 		return
 	if menu_open:
 		return
+	if str(sequence.get("kind", "")) not in ["", "gauge_test", "crank", "phone"] and key in [KEY_I, KEY_1, KEY_2, KEY_3, KEY_4, KEY_F, KEY_E, KEY_J, KEY_H, KEY_C, KEY_L, KEY_K, KEY_T, KEY_N]:
+		show_message("Poczekaj chwilę — trwa czynność (pasek postępu u góry).")
+		return
 	match key:
 		KEY_V, KEY_F5:
 			fpp = not fpp
+			if in_car:
+				player_yaw = 0.0
+				pitch = -0.08
 			show_message("Widok: " + ("FPP (pierwsza osoba)" if fpp else "zza auta/postaci"))
 		KEY_TAB, KEY_M:
 			tasks_visible = not tasks_visible
@@ -1189,9 +1285,15 @@ func handle_key(key: int) -> void:
 				(s as SpotLight3D).light_energy = 6.5 if lights_on else 0.0
 			show_message("Światła: " + ("włączone" if lights_on else "wyłączone"))
 		KEY_K:
-			animate_part("hood")
+			if in_car or player_pos.distance_to(car_pos) <= 4.2:
+				animate_part("hood")
+			else:
+				show_message("Maskę otworzysz przy aucie (klawisz K).")
 		KEY_T:
-			animate_part("trunk")
+			if in_car or player_pos.distance_to(car_pos) <= 4.2:
+				animate_part("trunk")
+			else:
+				show_message("Bagażnik otworzysz przy aucie (klawisz T).")
 		KEY_G:
 			
 			if in_car:
@@ -1202,13 +1304,13 @@ func handle_key(key: int) -> void:
 		KEY_N:
 			toggle_phone()
 		KEY_Q, KEY_Z:
-			show_message("⬅ Kierunkowskaz lewy")
+			show_message("⬅ Kierunkowskaz lewy" if in_car else "Kierunkowskazy działają tylko w aucie.")
 		KEY_X:
-			show_message("➡ Kierunkowskaz prawy")
+			show_message("➡ Kierunkowskaz prawy" if in_car else "Kierunkowskazy działają tylko w aucie.")
 		KEY_B:
-			show_message("Pasy bezpieczeństwa zapięte ✓")
+			show_message("Pasy bezpieczeństwa zapięte ✓" if in_car else "Pasy zapniesz w aucie.")
 		KEY_Y:
-			show_message("Wycieraczki pracują.")
+			show_message("Wycieraczki pracują." if in_car else "Wycieraczki działają tylko w aucie.")
 		KEY_R:
 			# R nie jest już teleportem ani cofaniem — cofanie tylko bieg R + HAMULEC.
 			show_message("Cofanie: w aucie wybierz bieg R (przycisk R / klawisz 2), potem przytrzymaj HAMULEC (S).")
@@ -1218,13 +1320,22 @@ func set_gear(g: int) -> void:
 	if not in_car:
 		show_message("Biegi P R N D działają tylko w aucie. Wsiądź przyciskiem/klawiszem F.")
 		return
+	if g < 0 or g > 3 or g == gear:
+		return
+	if absf(speed) > 2.2 and (g == 0 or (g == 1 and speed > 0.0) or (g == 3 and speed < 0.0)):
+		show_message("Najpierw zatrzymaj auto HAMULCEM (S), potem zmień bieg na %s." % ["P", "R", "N", "D"][g])
+		return
 	gear = g
 	show_message("Bieg automatu: " + ["P (parkowanie)", "R (wsteczny)", "N (luz)", "D (jazda)"][g])
 	if car.has("lever"):
 		(car["lever"] as Node3D).rotation.x = -0.3 + float(g) * 0.2
+	refresh_touch_controls()
 
 func toggle_engine() -> void:
 	if engine_on:
+		if absf(speed) > 0.6:
+			show_message("Nie wyłączaj silnika w czasie jazdy! Najpierw zatrzymaj auto HAMULCEM (S).")
+			return
 		engine_on = false
 		play_sound("door")
 		show_message("Silnik wyłączony.")
@@ -1239,7 +1350,12 @@ func toggle_engine() -> void:
 		return
 	engine_on = true
 	play_sound("engine")
-	show_message("Silnik odpalony! Teraz przycisk D (klawisz 4), potem przytrzymaj GAZ (W).")
+	if gear == 3:
+		show_message("Silnik odpalony, bieg D już wybrany — przytrzymaj GAZ (W)!")
+	elif gear == 1:
+		show_message("Silnik odpalony, bieg R — przytrzymaj HAMULEC (S), żeby cofać, albo wybierz D do przodu.")
+	else:
+		show_message("Silnik odpalony! Teraz przycisk D (klawisz 4), potem przytrzymaj GAZ (W).")
 	start_sequence("gauge_test", 0.9, {})
 
 func animate_part(part: String) -> void:
@@ -1250,7 +1366,10 @@ func animate_part(part: String) -> void:
 		tw.tween_property(node, "rotation:x", target, 0.6)
 
 func toggle_enter_car() -> void:
-	if sequence.get("kind", "") == "enter":
+	if not sequence.is_empty():
+		return
+	if not in_car and not carried_item.is_empty():
+		show_message("Nie wsiądziesz z niezapłaconą częścią! Zapłać przy kasie sklepu (E) albo odłóż ją przy kasie.")
 		return
 	touch_held.clear()
 	if in_car:
@@ -1275,6 +1394,7 @@ func _process(delta: float) -> void:
 		message_timer -= delta
 		if message_timer <= 0 and hud_message:
 			hud_message.text = ""
+			hud_message.visible = false
 	update_sequence(delta)
 	drive_hint_timer = maxf(0.0, drive_hint_timer - delta)
 	if not menu_open and str(sequence.get("kind", "")) != "enter":
@@ -1315,17 +1435,19 @@ func _process(delta: float) -> void:
 	update_hud()
 
 func drive(delta: float) -> void:
+	delta = minf(delta, 0.05) # duża klatka (lag) nie teleportuje auta przez ściany
+	var locked: bool = str(sequence.get("kind", "")) in ["wash", "fuel", "charge", "pay", "inspect", "bailiff", "job", "contract", "conversion_work", "dig", "mount", "build", "knock"]
 	var throttle := 0.0
-	if held("gas", KEY_W) or Input.is_key_pressed(KEY_UP):
+	if not locked and (held("gas", KEY_W) or Input.is_key_pressed(KEY_UP)):
 		throttle = 1.0
-	if held("brake", KEY_S) or Input.is_key_pressed(KEY_DOWN):
+	if not locked and (held("brake", KEY_S) or Input.is_key_pressed(KEY_DOWN)):
 		throttle = -1.0
 	var steer_input := 0.0
-	if held("left", KEY_A) or Input.is_key_pressed(KEY_LEFT):
+	if not locked and (held("left", KEY_A) or Input.is_key_pressed(KEY_LEFT)):
 		steer_input = 1.0
-	if held("right", KEY_D) or Input.is_key_pressed(KEY_RIGHT):
+	if not locked and (held("right", KEY_D) or Input.is_key_pressed(KEY_RIGHT)):
 		steer_input = -1.0
-	steer = lerpf(steer, steer_input * 0.55, delta * 7.0)
+	steer = lerpf(steer, steer_input * 0.55, clampf(delta * 7.0, 0.0, 1.0))
 	var spec: Dictionary = Logic.CARS[car_id]
 	var vmax: float = float(spec["vmax"]) / 3.6
 	# Przyspieszenie MUSI być wyraźnie większe od oporu (wcześniej grat nie ruszał).
@@ -1338,7 +1460,13 @@ func drive(delta: float) -> void:
 	var in_zone := zone_at(car_pos)
 	# Podpowiedzi zamiast cichego niedziałania.
 	if throttle != 0.0 and drive_hint_timer <= 0.0:
-		if not engine_on:
+		if stuck:
+			show_message("Auto jest zakopane! Odkop je łopatą (E x4) albo H pomoc drogowa 250 zł.")
+			drive_hint_timer = 3.0
+		elif fuel <= 0.05:
+			show_message("Brak paliwa/baterii! H = pomoc drogowa albo dojdź pieszo na stację.")
+			drive_hint_timer = 3.0
+		elif not engine_on:
 			show_message("Auto nie jedzie, bo silnik jest wyłączony. Naciśnij przycisk I silnik.")
 			drive_hint_timer = 3.0
 		elif gear == 0 or gear == 2:
@@ -1350,44 +1478,73 @@ func drive(delta: float) -> void:
 		elif gear == 1 and throttle > 0 and speed >= -0.05:
 			show_message("Jesteś na biegu R. Do przodu wybierz bieg D i przytrzymaj GAZ.")
 			drive_hint_timer = 3.0
-	if engine_on and not stuck and fuel > 0:
-		if gear == 3 and throttle > 0:
-			speed += accel * delta * (1.0 - clampf(speed / vmax, 0.0, 1.0))
-		elif gear == 1 and throttle < 0:
-			# Cofanie TYLKO na R + hamulec/gaz wsteczny.
-			speed -= accel * 0.62 * delta
-		elif throttle < 0 and speed > 0:
-			speed = move_toward(speed, 0.0, 10.0 * delta) # hamulec do przodu
-		elif throttle > 0 and speed < 0:
-			speed = move_toward(speed, 0.0, 10.0 * delta) # hamulec przy cofaniu
-	if held("handbrake", KEY_SPACE):
+	var can_drive: bool = engine_on and not stuck and fuel > 0.0 and not locked
+	# Hamulec działa ZAWSZE (też bez silnika/paliwa) i jest silniejszy od napędu.
+	if throttle < 0.0 and speed > 0.05:
+		speed = move_toward(speed, 0.0, 11.0 * delta)
+	elif throttle > 0.0 and speed < -0.05:
+		speed = move_toward(speed, 0.0, 11.0 * delta)
+	elif can_drive and gear == 3 and throttle > 0.0:
+		speed += accel * delta * (1.0 - clampf(speed / vmax, 0.0, 1.0))
+	elif can_drive and gear == 1 and throttle < 0.0:
+		# Cofanie TYLKO na R + hamulec/gaz wsteczny, z miękkim limitem prędkości.
+		speed -= accel * 0.62 * delta * (1.0 - clampf(absf(speed) / 8.0, 0.0, 1.0))
+	if held("handbrake", KEY_SPACE) and not locked:
 		speed = move_toward(speed, 0, 16.0 * delta)
 	# Opór toczenia/powietrza: mały i proporcjonalny, nie blokuje ruszania.
 	var drag := (0.55 if in_zone != "" else 0.12) + absf(speed) * 0.018
-	if throttle == 0.0 or not engine_on:
+	if throttle == 0.0 or gear == 0 or gear == 2 or not can_drive:
 		speed = move_toward(speed, 0, drag * delta * 3.0)
-	speed = clampf(speed, -9.0, vmax)
+	speed = clampf(speed, -8.0, vmax)
 	if gear == 0:
 		speed = move_toward(speed, 0, 24.0 * delta)
 	if absf(speed) > 0.03:
-		car_yaw += steer * speed * delta * 0.17
+		# Skręt słabnie z prędkością — przy 100 km/h auto nie obraca się jak bączek.
+		car_yaw += steer * speed * delta * 0.17 / (1.0 + absf(speed) * 0.09)
 		var forward := Vector3(-sin(car_yaw), 0, -cos(car_yaw))
-		var next := car_pos + forward * speed * delta
-		if collides(next, 1.05):
+		var step_vec := forward * speed * delta
+		var was_colliding := collides_car(car_pos)
+		var steps := maxi(1, int(ceil(step_vec.length() / 0.3)))
+		var moved := Vector3.ZERO
+		var hit := false
+		for i in range(steps):
+			var cand := car_pos + step_vec / float(steps)
+			if was_colliding or not collides_car(cand):
+				car_pos = cand
+				moved += step_vec / float(steps)
+			elif not collides_car(Vector3(cand.x, 0, car_pos.z)):
+				moved += Vector3(cand.x - car_pos.x, 0, 0) # ślizg wzdłuż ściany
+				car_pos.x = cand.x
+				hit = true
+			elif not collides_car(Vector3(car_pos.x, 0, cand.z)):
+				moved += Vector3(0, 0, cand.z - car_pos.z)
+				car_pos.z = cand.z
+				hit = true
+			else:
+				hit = true
+				break
+		odometer += moved.length()
+		car_pos.x = clampf(car_pos.x, -128, 128)
+		car_pos.z = clampf(car_pos.z, -92, 92)
+		if hit and moved.length() < absf(speed) * delta * 0.35:
+			if absf(speed) > 1.0 and drive_hint_timer <= 0.0:
+				show_message("💥 Uderzyłeś w przeszkodę! Cofnij biegiem R albo skręć.")
+				drive_hint_timer = 2.5
 			speed = 0.0
-			show_message("💥 Uderzyłeś w przeszkodę! Cofnij biegiem R albo skręć.")
-		else:
-			odometer += absf(speed) * delta
-			car_pos = next
-			car_pos.x = clampf(car_pos.x, -128, 128)
-			car_pos.z = clampf(car_pos.z, -92, 92)
-		if engine_on:
-			fuel = maxf(0.0, fuel - absf(speed) * delta * (0.004 if spec["elektryk"] else 0.006))
+		if engine_on and moved.length() > 0.0:
+			# Zużycie: benzyna ~2 l/km w skali gry, elektryk ~1,6 kWh/km.
+			fuel = maxf(0.0, fuel - moved.length() * (0.0016 if spec["elektryk"] else 0.002))
+			if fuel <= 0.0 and engine_on:
+				engine_on = false
+				show_message("Skończyło się paliwo/bateria — silnik zgasł! H = pomoc drogowa albo stacja.")
+			elif fuel < 3.0 and drive_hint_timer <= 0.0:
+				show_message("⚠ Mało paliwa/baterii! Jedź na stację (południowy wschód) albo H pomoc.")
+				drive_hint_timer = 6.0
 		if rng.randf() < delta * 0.004:
 			car_dirty = true
-	# Zaklinowanie w śniegu/błocie.
+	# Zaklinowanie w śniegu/błocie: tylko gdy naprawdę próbujesz jechać.
 	if in_zone != "" and not stuck:
-		if absf(speed) < 1.2:
+		if can_drive and throttle != 0.0 and absf(speed) < 1.2:
 			stuck_timer += delta
 			var resist := 1.6
 			if upgrades.get("opony", false) or upgrades.get("opony_terenowe", false):
@@ -1399,13 +1556,13 @@ func drive(delta: float) -> void:
 				dig_count = 0
 				speed = 0
 				show_message("Zakopałeś się w %s! Odkop się łopatą (przycisk E x4) albo H pomoc drogowa 250 zł." % ("śniegu" if in_zone == "snieg" else "błocie"))
-		else:
+		elif absf(speed) >= 1.2:
 			stuck_timer = 0
 			if drive_hint_timer <= 0.0:
 				show_message("Głęboki %s — jedź dalej, nie zatrzymuj się!" % ("śnieg" if in_zone == "snieg" else "błoto"))
 				drive_hint_timer = 3.0
 	else:
-		stuck_timer = 0
+		stuck_timer = minf(stuck_timer, 0.0)
 	car_root.position = car_pos + Vector3(0, sin(play_time * 18.0) * 0.008 * clampf(absf(speed) / 8.0, 0, 1), 0)
 	car_root.rotation.y = car_yaw
 	if car.has("body"):
@@ -1430,6 +1587,11 @@ func drive(delta: float) -> void:
 		(needles[1] as Node3D).rotation.z = deg_to_rad(225.0 - clampf(rev, 0, 1) * 270.0)
 	player_pos = car_pos
 
+func collides_car(pos: Vector3) -> bool:
+	# Przód i tył auta też muszą się zmieścić (nie tylko środek).
+	var forward := Vector3(-sin(car_yaw), 0, -cos(car_yaw))
+	return collides(pos, 0.85) or collides(pos + forward * 1.65, 0.8) or collides(pos - forward * 1.65, 0.8)
+
 func zone_at(pos: Vector3) -> String:
 	for p in snow_zones:
 		if pos.distance_to(p) < 3.4:
@@ -1448,24 +1610,36 @@ func collides(pos: Vector3, radius: float) -> bool:
 	return false
 
 func walk(delta: float) -> void:
+	delta = minf(delta, 0.05)
+	var locked: bool = str(sequence.get("kind", "")) in ["wash", "fuel", "charge", "pay", "inspect", "bailiff", "job", "dig", "mount", "build", "knock"]
 	var move := Vector3.ZERO
 	var forward := Vector3(-sin(player_yaw), 0, -cos(player_yaw))
 	var right := Vector3(cos(player_yaw), 0, -sin(player_yaw))
-	if held("walk_forward", KEY_W) or Input.is_key_pressed(KEY_UP):
+	if not locked and (held("walk_forward", KEY_W) or Input.is_key_pressed(KEY_UP)):
 		move += forward
-	if held("walk_back", KEY_S) or Input.is_key_pressed(KEY_DOWN):
+	if not locked and (held("walk_back", KEY_S) or Input.is_key_pressed(KEY_DOWN)):
 		move -= forward
-	if held("walk_left", KEY_A) or Input.is_key_pressed(KEY_LEFT):
+	if not locked and (held("walk_left", KEY_A) or Input.is_key_pressed(KEY_LEFT)):
 		move -= right
-	if held("walk_right", KEY_D) or Input.is_key_pressed(KEY_RIGHT):
+	if not locked and (held("walk_right", KEY_D) or Input.is_key_pressed(KEY_RIGHT)):
 		move += right
 	if move.length() > 0.01:
 		move = move.normalized() * (7.5 if Input.is_key_pressed(KEY_SHIFT) else 4.6) * delta
+		var was_colliding := collides(player_pos, 0.42)
 		var next := player_pos + move
-		if not collides(next, 0.42):
+		# Ślizg wzdłuż ścian i ucieczka, gdyby postać utknęła w kolizji.
+		if next.distance_to(car_pos) < 1.15 and player_pos.distance_to(car_pos) >= 1.15:
+			var away := next - car_pos
+			next = car_pos + away.normalized() * 1.15 if away.length() > 0.01 else player_pos
+			next.y = 0
+		if was_colliding or not collides(next, 0.42):
 			player_pos = next
-			player_pos.x = clampf(player_pos.x, -128, 128)
-			player_pos.z = clampf(player_pos.z, -92, 92)
+		elif not collides(Vector3(next.x, 0, player_pos.z), 0.42):
+			player_pos.x = next.x
+		elif not collides(Vector3(player_pos.x, 0, next.z), 0.42):
+			player_pos.z = next.z
+		player_pos.x = clampf(player_pos.x, -128, 128)
+		player_pos.z = clampf(player_pos.z, -92, 92)
 	if move.length() > 0.01:
 		walk_anim_t += delta * 9.0
 	for arm_name in ["RekaL", "RekaR"]:
@@ -1491,8 +1665,8 @@ func update_camera(_delta: float) -> void:
 			camera.global_position = head
 			camera.rotation = Vector3(pitch, car_yaw + player_yaw, 0)
 		else:
-			var back := Vector3(sin(car_yaw), 0, cos(car_yaw))
-			camera.global_position = car_pos + back * 9.5 + Vector3(0, 4.2, 0)
+			var back := Vector3(sin(car_yaw + player_yaw), 0, cos(car_yaw + player_yaw))
+			camera.global_position = car_pos + back * 9.5 + Vector3(0, clampf(4.2 - pitch * 4.0, 1.6, 8.0), 0)
 			camera.look_at(car_pos + Vector3(0, 1.0, 0), Vector3.UP)
 	else:
 		if fpp:
@@ -1523,6 +1697,7 @@ func update_hover() -> void:
 	elif in_car and stuck:
 		text = "Zakopany! E — odkop łopatą (%d/4), H — pomoc drogowa" % dig_count
 	hud_tooltip.text = text
+	hud_tooltip.visible = text != ""
 
 func nearest_interactable() -> Dictionary:
 	var from := player_pos if not in_car else car_pos
@@ -1549,6 +1724,10 @@ func open_menu(title: String) -> void:
 	menu_box.add_child(menu_title)
 
 func close_menu() -> void:
+	if has_meta("paint_prepaid") and bool(get_meta("paint_prepaid")):
+		set_meta("paint_prepaid", false)
+		add_money(1800)
+		show_message("Nie wybrano koloru — zwrócono 1800 zł za lakierowanie.")
 	menu_open = false
 	menu_panel.visible = false
 	touch_held.clear()
@@ -1582,18 +1761,36 @@ func menu_text(text: String) -> void:
 	menu_box.add_child(l)
 
 func interact() -> void:
+	if not sequence.is_empty():
+		show_message("Poczekaj chwilę — trwa czynność (pasek postępu u góry).")
+		return
 	if stuck and in_car:
 		dig_out()
 		return
 	if not in_car and not hover_item.is_empty() and carried_item.is_empty():
 		take_from_shelf(hover_item)
 		return
-	var near := nearest_interactable()
-	if in_car and not near.is_empty() and not ["garage", "shop_menu"].has(str(near.get("action", ""))):
-		show_message("Tu działasz pieszo: zatrzymaj auto, wysiądź przyciskiem/klawiszem F, potem E akcja.")
+	if in_car:
+		if absf(speed) > 0.6:
+			show_message("Najpierw zatrzymaj auto HAMULCEM (S), potem E akcja.")
+			return
+		# Z auta działa tylko menu sklepu; garaż/montaż pieszo (samouczek).
+		for entry in interactables:
+			if str(entry.get("action", "")) == "shop_menu" and car_pos.distance_to(entry["pos"]) < float(entry.get("radius", 3.0)) + 2.5:
+				shop_menu()
+				return
+		var near_car := nearest_interactable()
+		if not near_car.is_empty():
+			show_message("Tu działasz pieszo: zatrzymaj auto, wysiądź przyciskiem/klawiszem F, potem E akcja.")
+		else:
+			show_message("Tu nic nie ma. Jedź do sklepu, garażu, banku, myjni, stacji albo sąsiada (cel w HUD).")
 		return
+	var near := nearest_interactable()
 	if near.is_empty():
-		show_message("Tu nic nie ma. Podejdź do sklepu, banku, myjni, stacji, garażu albo drzwi sąsiada.")
+		if not carried_item.is_empty():
+			show_message("Niesiesz niezapłaconą część: %s. Idź do KASY sklepu i zapłać (E)." % str(carried_item.get("nazwa", "")))
+		else:
+			show_message("Tu nic nie ma. Podejdź do sklepu, banku, myjni, stacji, garażu albo drzwi sąsiada.")
 		return
 	match str(near.get("action", "")):
 		"garage": garage_menu()
@@ -1606,6 +1803,8 @@ func interact() -> void:
 		"neighbor": neighbor_knock(int(near.get("data", 0)))
 
 func dig_out() -> void:
+	if not sequence.is_empty():
+		return
 	var zone := zone_at(car_pos)
 	var tool := "lopata_snieg" if zone == "snieg" else "szpadel"
 	if not tools_owned.has(tool):
@@ -1616,7 +1815,8 @@ func dig_out() -> void:
 	if dig_count >= 4:
 		stuck = false
 		dig_count = 0
-		show_message("Odkopany! Jedź dalej i omijaj głęboki śnieg/błoto.")
+		stuck_timer = -2.5 # chwila spokoju, żeby od razu nie zakopać się znowu
+		show_message("Odkopany! Jedź dalej (D + GAZ) i omijaj głęboki śnieg/błoto.")
 	else:
 		show_message("Kopiesz… %d/4" % dig_count)
 
@@ -1628,6 +1828,7 @@ func roadside_help() -> void:
 	if not stuck and fuel > 0.5:
 		show_message("Pomoc drogowa nie jest potrzebna: auto nie jest zakopane i ma paliwo/baterię. Nic nie zapłaciłeś.")
 		return
+	var had_cash: bool = money >= 250
 	add_money(-250)
 	stuck = false
 	dig_count = 0
@@ -1646,23 +1847,37 @@ func roadside_help() -> void:
 	car_root.position = car_pos
 	car_root.rotation.y = car_yaw
 	player_pos = car_pos
-	show_message("Pomoc drogowa: auto stoi na drodze, dolano paliwa/doładowano. Koszt 250 zł. Silnik I, potem bieg D.")
+	show_message("Pomoc drogowa: auto stoi na drodze, dolano paliwa/doładowano. Koszt 250 zł%s. Silnik I, potem bieg D." % ("" if had_cash else " (brakło kasy — reszta to dług, spłacisz w sklepie)"))
 	refresh_touch_controls()
 
 func change_car() -> void:
-	if car_pos.distance_to(POS_GARAGE) > 16.0:
-		show_message("Auto zmienisz tylko w garażu: podejdź pieszo do garażu i naciśnij przycisk C zmień auto.")
+	if in_car:
+		show_message("Żeby zmienić auto: wysiądź (F) w garażu i naciśnij przycisk/klawisz C.")
+		return
+	if car_pos.distance_to(POS_GARAGE) > 16.0 or player_pos.distance_to(POS_GARAGE) > 16.0:
+		show_message("Auto zmienisz tylko w garażu: przyprowadź auto i podejdź pieszo do garażu, potem przycisk C zmień auto.")
 		return
 	if owned_cars.size() < 2:
 		show_message("Masz tylko jedno auto, więc C nic nie zmieni. Kup lepsze w sklepie albo zbuduj od zera, potem C w garażu.")
 		return
 	var idx := owned_cars.find(car_id)
 	car_id = str(owned_cars[(idx + 1) % owned_cars.size()])
-	fuel = maxf(fuel, 30.0)
+	fuel = minf(fuel, float(Logic.CARS[car_id]["bak"]))
+	speed = 0.0
+	gear = 0
+	engine_on = false
+	lights_on = false
 	spawn_car()
-	show_message("Zmieniono auto na: " + str(Logic.CARS[car_id]["nazwa"]))
+	refresh_touch_controls()
+	show_message("Zmieniono auto na: %s. Wsiądź (F), silnik I, bieg D." % str(Logic.CARS[car_id]["nazwa"]))
 
 func take_from_shelf(entry: Dictionary) -> void:
+	if not carried_item.is_empty():
+		show_message("Już coś niesiesz: %s. Zapłać przy kasie (E) albo odłóż przy kasie." % str(carried_item.get("nazwa", "")))
+		return
+	if player_pos.distance_to(entry.get("pos", player_pos)) > 3.6:
+		show_message("Podejdź bliżej półki, żeby wziąć część (E).")
+		return
 	var it: Dictionary = entry["item"]
 	carried_item = it.duplicate()
 	if carried_node:
@@ -1676,6 +1891,39 @@ func take_from_shelf(entry: Dictionary) -> void:
 		if arm:
 			arm.rotation.x = -1.15
 	show_message("Wziąłeś z półki: %s (%d zł). Idź do KASY i zapłać — albo wyjdź bez płacenia (kradzież = policja i komornik!)." % [str(it["nazwa"]), int(it["cena"])])
+
+func already_owned(it: Dictionary) -> bool:
+	var id := str(it.get("id", ""))
+	match id:
+		"zestaw_startowy":
+			return has_table and tools_owned.size() >= 10
+		"stol_warsztatowy":
+			return has_table
+		"stol_pro":
+			return table_pro
+		"naprawa_silnika":
+			return engine_fixed
+		"blacharka", "blacharka_lakier":
+			return body_fixed
+		"mocniejszy_silnik", "silnik_mocniejszy", "turbo_kit":
+			return bool(upgrades.get("silnik", false))
+		"nowe_opony", "opony_nowe", "kola_zimowe":
+			return bool(upgrades.get("opony", false))
+		"opony_terenowe":
+			return bool(upgrades.get("opony_terenowe", false))
+		"neony_led", "swiatla_led":
+			return bool(upgrades.get("neony", false))
+		"plug_sniezny":
+			return bool(upgrades.get("plug", false))
+		"telefon":
+			return has_phone
+	if id.begins_with("narzedzie_"):
+		return tools_owned.has(id.trim_prefix("narzedzie_"))
+	if id.begins_with("auto_"):
+		return owned_cars.has(id.trim_prefix("auto_"))
+	if id == "ekran_dotykowy":
+		return has_phone
+	return parts_owned.has(id)
 
 func grant_item(it: Dictionary) -> void:
 	var id := str(it.get("id", ""))
@@ -1714,60 +1962,107 @@ func grant_item(it: Dictionary) -> void:
 		car_id = new_car
 		car_dirty = false
 		car_rust = false
-		fuel = 80.0
-		spawn_car()
-		show_message("Kupiono auto: %s! Stoi pod sklepem, wsiadaj (F)." % str(Logic.CARS[new_car]["nazwa"]))
+		conversion_id = ""
+		conversion_name = ""
+		speed = 0.0
+		gear = 0
+		engine_on = false
+		lights_on = false
+		fuel = float(Logic.CARS[new_car]["bak"]) * 0.8
 		car_pos = POS_SHOP + Vector3(0, 0, 14)
-		car_root.position = car_pos
+		car_yaw = PI
+		spawn_car()
+		if in_car:
+			player_pos = car_pos
+			show_message("Kupiono auto: %s! Siedzisz już w nim na parkingu sklepu: silnik I, bieg D, GAZ." % str(Logic.CARS[new_car]["nazwa"]))
+		else:
+			show_message("Kupiono auto: %s! Stoi na parkingu sklepu, wsiadaj (F), silnik I, bieg D." % str(Logic.CARS[new_car]["nazwa"]))
 	elif id == "naprawa_silnika":
 		engine_fixed = true
 		show_message("Silnik grata naprawiony: odpala od razu i nie gaśnie.")
-	elif id == "blacharka":
+	elif id == "blacharka" or id == "blacharka_lakier":
 		body_fixed = true
 		car_rust = false
 		spawn_car()
+		for sl in car.get("headlights", []):
+			(sl as SpotLight3D).light_energy = 6.5 if lights_on else 0.0
 		show_message("Blacharka i lakier: rdza i wgniecenia zniknęły!")
-	elif id == "mocniejszy_silnik":
+	elif id in ["mocniejszy_silnik", "silnik_mocniejszy", "turbo_kit"]:
 		upgrades["silnik"] = true
-		show_message("Mocniejszy silnik zamontowany!")
-	elif id == "nowe_opony":
+		show_message("Mocniejszy silnik zamontowany! Auto przyspiesza szybciej.")
+	elif id in ["nowe_opony", "opony_nowe", "kola_zimowe"]:
 		upgrades["opony"] = true
-		show_message("Nowe opony: trudniej się zakopać.")
+		show_message("Nowe opony: trudniej się zakopać w śniegu i błocie.")
+	elif id == "opony_terenowe":
+		upgrades["opony_terenowe"] = true
+		apply_conversion_visual()
+		show_message("Opony terenowe + lift zamontowane!")
+	elif id in ["neony_led", "swiatla_led"]:
+		upgrades["neony"] = true
+		apply_conversion_visual()
+		show_message("Neony LED zamontowane! Sąsiad Zosia lubi takie auto.")
+	elif id == "plug_sniezny":
+		upgrades["plug"] = true
+		apply_conversion_visual()
+		show_message("Pług śnieżny zamontowany! Pracuj nim przyciskiem J praca w aucie.")
 	elif id == "telefon":
 		has_phone = true
 		show_message("Kupiono telefon! Naciśnij przycisk 📱 navi (klawisz N): położysz telefon na uchwycie albo weźmiesz w rękę.")
 		start_sequence("phone", 1.6, {})
 	elif id == "lakierowanie":
-		paint_menu()
+		# Z półki/kasy już zapłacone — menu kolorów nie pobiera drugi raz.
+		paint_menu(true)
 		return
+	elif id == "wosk":
+		car_dirty = false
+		spawn_car()
+		for sl in car.get("headlights", []):
+			(sl as SpotLight3D).light_energy = 6.5 if lights_on else 0.0
+		show_message("Wosk nałożony — auto czyste i błyszczy!")
+	elif id == "ekran_dotykowy":
+		has_phone = true
+		show_message("Ekran dotykowy zamontowany! Nawigacja: przycisk 📱 navi (klawisz N).")
 	else:
-		parts_owned.append(id)
-		show_message("Kupiono: " + str(it["nazwa"]) + ". Część czeka w garażu.")
+		# Wyposażenie dodatkowe (spoiler, felgi, fotele…): zamontowane od razu,
+		# podnosi cenę auta przy sprzedaży sąsiadowi.
+		if not parts_owned.has(id):
+			parts_owned.append(id)
+		add_xp(20)
+		show_message("Zamontowano: %s. Auto jest warte więcej przy sprzedaży sąsiadowi." % str(it["nazwa"]))
 	update_hud()
 
-func paint_menu() -> void:
-	open_menu("🎨 Lakierowanie auta — 1800 zł (z myciem)")
+func paint_menu(prepaid: bool = false) -> void:
+	set_meta("paint_prepaid", prepaid)
+	open_menu("🎨 Lakierowanie auta — 1800 zł (z myciem)%s" % (" — już zapłacone, wybierz kolor" if prepaid else ""))
 	for color_name in COLORS.keys():
 		var cn: String = color_name
 		menu_button("Pomaluj na kolor: " + cn, func() -> void:
-			if money < 1800:
+			if not prepaid and money < 1800:
 				show_message("Za mało kasy na lakierowanie (1800 zł).")
 				return
-			add_money(-1800)
+			set_meta("paint_prepaid", false)
+			if not prepaid:
+				add_money(-1800)
 			car_color_name = cn
 			car_dirty = false
 			spawn_car()
+			for sl in car.get("headlights", []):
+				(sl as SpotLight3D).light_energy = 6.5 if lights_on else 0.0
 			close_menu()
 			show_message("Auto pomalowane na kolor %s i umyte!" % cn))
-	menu_button("Zamknij", close_menu)
+	menu_button("Zamknij" + (" (zwrot 1800 zł)" if prepaid else ""), close_menu)
 
-func buy_item(it: Dictionary) -> void:
+func buy_item(it: Dictionary) -> bool:
+	if already_owned(it):
+		show_message("Już to masz: %s. Nie płacisz drugi raz." % str(it.get("nazwa", "")))
+		return false
 	var price := int(it.get("cena", 0))
 	if money < price:
 		show_message("Za mało kasy: %s kosztuje %d zł, masz %d zł. Zarób u sąsiadów albo weź pożyczkę w banku." % [str(it["nazwa"]), price, money])
-		return
+		return false
 	add_money(-price)
 	grant_item(it)
+	return true
 
 func shop_menu() -> void:
 	open_menu("🛒 Sklep auto-części")
@@ -1792,7 +2087,9 @@ func shop_list_menu(kind: String) -> void:
 		for cid in ["teslo", "pickup", "porsze"]:
 			var spec: Dictionary = Logic.CARS[cid]
 			var item := {"id": "auto_" + cid, "nazwa": str(spec["nazwa"]), "cena": int(spec["cena"])}
-			menu_button("%s — %d zł (%s)" % [str(spec["nazwa"]), int(spec["cena"]), str(spec["opis"])], func() -> void: buy_item(item); close_menu())
+			menu_button("%s — %d zł (%s)" % [str(spec["nazwa"]), int(spec["cena"]), str(spec["opis"])], func() -> void:
+				if buy_item(item):
+					close_menu())
 	else:
 		var basics: Array = [
 			{"id": "zestaw_startowy", "nazwa": "⭐ ZESTAW STARTOWY: stół + 10 narzędzi (samouczek)", "cena": 650},
@@ -1805,20 +2102,24 @@ func shop_list_menu(kind: String) -> void:
 		]
 		for it in basics:
 			var item: Dictionary = it
-			menu_button("%s — %d zł" % [str(item["nazwa"]), int(item["cena"])], func() -> void: buy_item(item))
+			menu_button("%s%s — %d zł" % ["✓ " if already_owned(item) else "", str(item["nazwa"]), int(item["cena"])], func() -> void:
+				if buy_item(item):
+					shop_list_menu("narzedzia"))
 		for key in Logic.TOOLS.keys():
 			if tools_owned.has(key):
 				continue
 			var tool: Dictionary = Logic.TOOLS[key]
 			var item := {"id": "narzedzie_" + str(key), "nazwa": str(tool["nazwa"]), "cena": int(tool["cena"])}
-			menu_button("🧰 %s — %d zł" % [str(tool["nazwa"]), int(tool["cena"])], func() -> void: buy_item(item))
+			menu_button("🧰 %s — %d zł" % [str(tool["nazwa"]), int(tool["cena"])], func() -> void:
+				if buy_item(item):
+					shop_list_menu("narzedzia"))
 	menu_button("⬅ Wróć", shop_menu)
 	menu_button("Zamknij", close_menu)
 
 func conversions_menu(filter: String) -> void:
 	open_menu("🛠️ Katalog przeróbek (144 opcje)")
-	menu_text("Wybierz przeróbkę, kup część i zamontuj ją w garażu narzędziami. Potem pracuj nią (J) albo sprzedaj auto drożej.")
-	for cat in ["Wszystkie", "Praca", "Sport", "Wygląd", "Teren"]:
+	menu_text("Wybierz przeróbkę DO SWOJEGO AUTA (%s), kup część i zamontuj ją w garażu narzędziami. Potem pracuj nią (J) albo sprzedaj auto drożej." % str(Logic.CARS[car_id]["nazwa"]))
+	for cat in ["Wszystkie", "Praca", "Sport", "Styl", "Teren", "Służby", "Wypoczynek"]:
 		var c: String = cat
 		menu_button("Kategoria: " + c, func() -> void: conversions_menu("" if c == "Wszystkie" else c))
 	var shown := 0
@@ -1835,46 +2136,69 @@ func conversions_menu(filter: String) -> void:
 	menu_button("⬅ Wróć", shop_menu)
 	menu_button("Zamknij", close_menu)
 
-func buy_conversion(conv: Dictionary) -> void:
+func buy_conversion(conv: Dictionary) -> bool:
+	var cid := str(conv.get("id", ""))
+	if not cid.ends_with("_" + car_id):
+		show_message("Ta przeróbka jest na inne auto. Twoje auto to %s — wybierz wariant z jego nazwą." % str(Logic.CARS[car_id]["nazwa"]))
+		return false
+	if parts_owned.has("przerobka:" + cid) or conversion_id == cid:
+		show_message("Już masz tę przeróbkę: %s. Nie płacisz drugi raz." % str(conv["nazwa"]))
+		return false
 	if level < int(conv.get("poziom", 1)):
-		show_message("Za niski poziom: przeróbka wymaga poziomu %d." % int(conv["poziom"]))
-		return
+		show_message("Za niski poziom: przeróbka wymaga poziomu %d, masz poziom %d." % [int(conv["poziom"]), level])
+		return false
 	if money < int(conv["cena"]):
-		show_message("Za mało kasy na przeróbkę %s (%d zł)." % [str(conv["nazwa"]), int(conv["cena"])])
-		return
+		show_message("Za mało kasy na przeróbkę %s (%d zł), masz %d zł." % [str(conv["nazwa"]), int(conv["cena"]), money])
+		return false
 	add_money(-int(conv["cena"]))
-	parts_owned.append("przerobka:" + str(conv["id"]))
-	show_message("Kupiono część: %s. Jedź do garażu i zamontuj ją (E → montaż)." % str(conv["nazwa"]))
+	parts_owned.append("przerobka:" + cid)
+	show_message("Kupiono część: %s. Jedź do garażu, wysiądź (F) i zamontuj ją (E → montaż)." % str(conv["nazwa"]))
 	close_menu()
+	return true
 
 func build_parts_menu() -> void:
 	open_menu("🏗️ Budowa auta od zera — części")
-	menu_text("Kup części, potem w garażu składaj auto etapami (E). Etap: %s" % ("nie zaczęto" if build_stage < 0 else "%d/17" % (build_stage + 1)))
+	menu_text("Wybierz JEDNĄ karoserię i JEDEN silnik, do tego resztę części (razem 12 etapów). Potem w garażu składaj auto etapami (E). Etap: %s" % ("nie zaczęto" if build_stage < 0 else "%d/12" % mini(build_stage + 1, 12)))
 	for part in Logic.build_parts():
 		var item: Dictionary = part
 		var owned := parts_owned.has(str(item["id"]))
 		menu_button("%s%s — %d zł (dział %s)" % ["✓ " if owned else "", str(item["nazwa"]), int(item["cena"]), str(item["dzial"])],
 			func() -> void:
-				if not parts_owned.has(str(item["id"])):
-					buy_item({"id": str(item["id"]), "nazwa": str(item["nazwa"]), "cena": int(item["cena"])}))
+				if parts_owned.has(str(item["id"])):
+					show_message("Już masz tę część: %s." % str(item["nazwa"]))
+				elif buy_item({"id": str(item["id"]), "nazwa": str(item["nazwa"]), "cena": int(item["cena"])}):
+					build_parts_menu())
 	menu_button("⬅ Wróć", shop_menu)
 	menu_button("Zamknij", close_menu)
 
 func till_menu() -> void:
 	if carried_item.is_empty():
-		show_message("Kasjer: „Dzień dobry! Weź najpierw część z półki, a potem zapłać tutaj.”")
+		show_message("Kasjer: „Dzień dobry! Weź najpierw część z półki (E), a potem zapłać tutaj.”")
 		return
 	var it := carried_item
 	open_menu("💳 Kasa")
 	menu_text("Kasjer: „%s — %d zł. Karta czy gotówka?”" % [str(it["nazwa"]), int(it["cena"])])
 	menu_button("💳 Płacę kartą", func() -> void: pay_at_till(it, "kartą"))
 	menu_button("💵 Płacę gotówką", func() -> void: pay_at_till(it, "gotówką"))
+	menu_button("↩ Odłóż część (nie kupuję)", func() -> void:
+		carried_item = {}
+		if carried_node:
+			carried_node.queue_free()
+			carried_node = null
+		close_menu()
+		show_message("Część odłożona przy kasie. Nic nie zapłaciłeś."))
 	menu_button("Zamknij (nie płacę)", close_menu)
 
 func pay_at_till(it: Dictionary, how: String) -> void:
-	if money < int(it["cena"]):
-		show_message("Za mało kasy przy kasie (%d zł). Odłóż część albo zarób więcej." % int(it["cena"]))
+	if carried_item.is_empty() or str(carried_item.get("id", "")) != str(it.get("id", "")):
+		show_message("Kasjer: „Najpierw weź część z półki.”")
 		close_menu()
+		return
+	if already_owned(it):
+		show_message("Już to masz: %s. Odłóż część przy kasie, nie płacisz drugi raz." % str(it["nazwa"]))
+		return
+	if money < int(it["cena"]):
+		show_message("Za mało kasy przy kasie (%d zł, masz %d zł). Odłóż część albo zarób więcej." % [int(it["cena"]), money])
 		return
 	add_money(-int(it["cena"]))
 	carried_item = {}
@@ -1887,6 +2211,9 @@ func pay_at_till(it: Dictionary, how: String) -> void:
 	grant_item(it)
 
 func garage_menu() -> void:
+	if in_car:
+		show_message("Garaż i montaż działają pieszo: wysiądź przyciskiem/klawiszem F, potem E akcja.")
+		return
 	if has_table and not table_placed:
 		table_placed = true
 		tutorial_step = 3
@@ -1896,7 +2223,7 @@ func garage_menu() -> void:
 	open_menu("🔧 Garaż CarEdit")
 	menu_text("Auto: %s • narzędzia: %d • przeróbka: %s" % [str(Logic.CARS[car_id]["nazwa"]), tools_owned.size(), conversion_name if conversion_name != "" else "brak"])
 	menu_button("🛠️ Montuj kupioną przeróbkę / część", mount_menu)
-	menu_button("🏗️ Buduj auto od zera (etap %s)" % ("—" if build_stage < 0 else "%d/17" % (build_stage + 1)), build_step)
+	menu_button("🏗️ Buduj auto od zera (etap %s)" % ("—" if build_stage < 0 else "%d/12" % mini(build_stage + 1, 12)), build_step)
 	menu_button("🚗 Zmień auto (C)", func() -> void: change_car(); close_menu())
 	menu_button("📋 Zadania: pług / neony / opony terenowe", tasks_menu)
 	menu_button("Zamknij", close_menu)
@@ -1911,6 +2238,15 @@ func tasks_menu() -> void:
 	for t in tasks:
 		var task: Dictionary = t
 		menu_button("%s — część %d zł, nagroda %d zł" % [str(task["nazwa"]), int(task["cena"]), int(task["nagroda"])], func() -> void:
+			if not table_placed:
+				show_message("Najpierw kup ZESTAW STARTOWY w sklepie i postaw stół w garażu (E).")
+				return
+			if parts_owned.has("zadanie:" + str(task["id"])):
+				show_message("Część już czeka na montaż w garażu (E → montaż).")
+				return
+			if bool(upgrades.get(str(task["id"]), false)):
+				show_message("To już jest zamontowane w twoim aucie.")
+				return
 			if money < int(task["cena"]):
 				show_message("Za mało kasy na część (%d zł)." % int(task["cena"]))
 				return
@@ -1937,10 +2273,25 @@ func mount_menu() -> void:
 	menu_text("Klikaj właściwe narzędzie na kolejnych etapach. Złe narzędzie = podpowiedź.")
 	for p in pending:
 		var pid: String = p
-		menu_button("Montuj: " + pid, func() -> void: mount_stage(pid, 0))
+		var label := pid
+		if pid.begins_with("zadanie:"):
+			label = {"plug": "Pług śnieżny", "neony": "Neony i światła LED", "opony_terenowe": "Opony terenowe + lift"}.get(pid.trim_prefix("zadanie:"), pid)
+		else:
+			for conv in Logic.conversions():
+				if str(conv["id"]) == pid.trim_prefix("przerobka:"):
+					label = str(conv["nazwa"])
+		menu_button("Montuj: " + label, func() -> void: mount_stage(pid, 0))
 	menu_button("Zamknij", close_menu)
 
 func mount_stage(part_id: String, stage: int) -> void:
+	if stage == 0 and not table_placed:
+		show_message("Montaż zablokowany: najpierw kup i postaw stół warsztatowy w garażu.")
+		close_menu()
+		return
+	if not parts_owned.has(part_id):
+		show_message("Nie masz tej części. Kup ją w sklepie albo jako zadanie w garażu.")
+		close_menu()
+		return
 	var stages: Array = [
 		["lewarek", "Podnieś auto lewarkiem"],
 		["klucz_kol", "Odkręć koła kluczem do kół"],
@@ -1955,8 +2306,9 @@ func mount_stage(part_id: String, stage: int) -> void:
 		if part_id.begins_with("zadanie:"):
 			var kind := part_id.trim_prefix("zadanie:")
 			upgrades[kind] = true
-			conversion_name = kind
-			task_reward_pending = {"plug": 1600, "neony": 1050, "opony_terenowe": 1900}.get(kind, 800)
+			conversion_id = ""
+			conversion_name = {"plug": "Pług śnieżny", "neony": "Neony i światła LED", "opony_terenowe": "Opony terenowe + lift"}.get(kind, kind)
+			task_reward_pending += int({"plug": 1600, "neony": 1050, "opony_terenowe": 1900}.get(kind, 800))
 		else:
 			conversion_id = part_id.trim_prefix("przerobka:")
 			conversion_name = conversion_id
@@ -1988,31 +2340,52 @@ func mount_stage(part_id: String, stage: int) -> void:
 
 func build_step() -> void:
 	close_menu()
-	var parts: Array = Logic.build_parts()
+	if not table_placed:
+		show_message("Budowa zablokowana: najpierw kup i postaw stół warsztatowy w garażu.")
+		return
+	# 12 etapów: jedna karoseria (wybór), jeden silnik (wybór), potem reszta.
+	var slots: Array = [
+		["karoseria_hatchback", "karoseria_sedan", "karoseria_pickup", "karoseria_sportowa"],
+		["silnik_benzyna_slaby", "silnik_benzyna_mocny", "silnik_elektryczny"],
+		["skrzynia_automat"], ["kola_zestaw"], ["hamulce_zestaw"], ["zawieszenie_zestaw"],
+		["wnetrze_zestaw"], ["swiatla_zestaw"], ["szyby_zestaw"], ["wydech_zestaw"],
+		["akumulator"], ["chlodnica"],
+	]
 	if build_stage < 0:
 		build_stage = 0
-	if build_stage >= parts.size():
+	if build_stage >= slots.size():
 		show_message("Auto od zera jest zbudowane! W garażu naciśnij przycisk C zmień auto.")
 		return
-	var part: Dictionary = parts[build_stage]
-	if not parts_owned.has(str(part["id"])):
-		show_message("Etap %d: potrzebujesz części „%s” (%d zł) — kup ją w sklepie, zakładka Budowa od zera." % [build_stage + 1, str(part["nazwa"]), int(part["cena"])])
+	var by_id: Dictionary = {}
+	for part in Logic.build_parts():
+		by_id[str(part["id"])] = part
+	var chosen: Dictionary = {}
+	for pid in slots[build_stage]:
+		if parts_owned.has(str(pid)):
+			chosen = by_id[str(pid)]
+			break
+	if chosen.is_empty():
+		var options: Array = []
+		for pid in slots[build_stage]:
+			var opt: Dictionary = by_id[str(pid)]
+			options.append("%s (%d zł)" % [str(opt["nazwa"]), int(opt["cena"])])
+		show_message("Etap %d/12: kup w sklepie (Budowa od zera) jedną część: %s." % [build_stage + 1, " albo ".join(options)])
 		return
-	var tool := str(part.get("narzedzie", "klucze"))
+	var tool := str(chosen.get("narzedzie", "klucze"))
 	if not tools_owned.has(tool) and Logic.TOOLS.has(tool):
-		show_message("Do tego etapu trzeba narzędzia: %s." % str(Logic.TOOLS[tool]["nazwa"]))
+		show_message("Do tego etapu trzeba narzędzia: %s (kup w sklepie)." % str(Logic.TOOLS[tool]["nazwa"]))
 		return
-	parts_owned.erase(str(part["id"]))
+	parts_owned.erase(str(chosen["id"]))
 	build_stage += 1
 	start_sequence("build", 1.4, {})
 	refresh_build_car()
-	if build_stage >= parts.size():
+	if build_stage >= slots.size():
 		if not owned_cars.has("zbudowane"):
 			owned_cars.append("zbudowane")
 		add_xp(400)
 		show_message("🎉 Auto od zera odpala! W garażu naciśnij przycisk C zmień auto.")
 	else:
-		show_message("Zamontowano: %s. Etap %d/17 — naciskaj E w garażu dalej." % [str(part["nazwa"]), build_stage])
+		show_message("Zamontowano: %s. Etap %d/12 — naciskaj E w garażu dalej." % [str(chosen["nazwa"]), build_stage])
 
 func refresh_build_car() -> void:
 	if build_car_node:
@@ -2026,7 +2399,7 @@ func refresh_build_car() -> void:
 	build_car_node.rotation.y = 0.4
 	add_child(build_car_node)
 	# Wczesne etapy: sama karoseria na kozłach (koła ukryte do etapu kół).
-	if build_stage < 8:
+	if build_stage < 4:
 		for w in built["wheels"]:
 			(w as Node3D).visible = false
 
@@ -2037,26 +2410,39 @@ func bank_menu() -> void:
 		menu_button("Spłać ratę %d zł" % int(loan["rata"]), func() -> void: repay_loan(int(loan["rata"])))
 		menu_button("Spłać całość %d zł" % int(loan["left"]), func() -> void: repay_loan(int(loan["left"])))
 	else:
-		menu_text("Zdolność kredytowa na poziomie %d: do %d zł. Oprocentowanie 10%% łącznie, termin 7 dni gry (dzień = 3 minuty)." % [level, Logic.loan_limit(level)])
+		menu_text("Zdolność kredytowa na poziomie %d: do %d zł. Oprocentowanie 10%% łącznie, termin 7 dni gry (dzień gry = 4 minuty), rata pobierana automatycznie co dzień gry o 7:00." % [level, Logic.loan_limit(level)])
 		for amount in [1000, 3000, 5000]:
 			var a: int = amount
 			menu_button("Pożyczka %d zł (oddajesz %d zł)" % [a, Logic.loan_total(a)], func() -> void: loan_contract(a))
 	menu_button("Zamknij", close_menu)
 
 func loan_contract(amount: int) -> void:
-	if amount > Logic.loan_limit(level):
+	if not loan.is_empty():
+		show_message("Bank: masz już pożyczkę do spłaty %d zł. Najpierw ją spłać." % int(loan.get("left", 0)))
+		return
+	if amount <= 0 or amount > Logic.loan_limit(level):
 		show_message("Bank: za mała zdolność kredytowa. Na poziomie %d możesz pożyczyć do %d zł." % [level, Logic.loan_limit(level)])
 		return
+	var rata := int(ceil(float(Logic.loan_total(amount)) / 7.0))
 	open_menu("📄 Umowa pożyczki")
-	menu_text("Kwota: %d zł\nKoszt z oprocentowaniem 10%%: %d zł\nRata co dzień gry: %d zł\nTermin spłaty: 7 dni gry\nPo terminie: odsetki karne +2%% dziennie i bank zabiera kasę z konta." % [amount, Logic.loan_total(amount), Logic.loan_total(amount) / 7])
-	menu_button("✍️ Podpisz umowę", func() -> void:
-		loan = {"left": Logic.loan_total(amount), "rata": maxi(1, Logic.loan_total(amount) / 7), "days_left": 7}
-		add_money(amount)
-		close_menu()
-		show_message("Pożyczka %d zł na koncie! Spłacaj w banku przed terminem." % amount))
+	menu_text("Kwota: %d zł\nKoszt z oprocentowaniem 10%%: %d zł\nRata automatyczna co dzień gry o 7:00: %d zł (możesz też spłacać wcześniej w banku)\nTermin spłaty: 7 dni gry\nPo terminie: odsetki karne +2%% dziennie i bank zabiera ratę z konta." % [amount, Logic.loan_total(amount), rata])
+	menu_button("✍️ Podpisz umowę", func() -> void: sign_loan(amount))
 	menu_button("Nie, rezygnuję", bank_menu)
 
+func sign_loan(amount: int) -> void:
+	if not loan.is_empty() or amount <= 0 or amount > Logic.loan_limit(level):
+		show_message("Bank: nie można podpisać tej umowy.")
+		return
+	loan = {"left": Logic.loan_total(amount), "rata": int(ceil(float(Logic.loan_total(amount)) / 7.0)), "days_left": 7}
+	add_money(amount)
+	close_menu()
+	show_message("Pożyczka %d zł na koncie! Rata %d zł będzie pobierana co dzień gry o 7:00." % [amount, int(loan["rata"])])
+
 func repay_loan(amount: int) -> void:
+	if loan.is_empty():
+		show_message("Nie masz żadnej pożyczki do spłaty.")
+		close_menu()
+		return
 	var pay := mini(mini(amount, money), int(loan.get("left", 0)))
 	if pay <= 0:
 		show_message("Nie masz kasy na spłatę. Zarób u sąsiadów albo na kontraktach (J).")
@@ -2075,19 +2461,29 @@ func update_loan() -> void:
 	# Wywoływane o 7:00 każdego dnia gry (cykl dnia i nocy).
 	if loan.is_empty():
 		return
-	if true:
-		loan["days_left"] = int(loan["days_left"]) - 1
-		if int(loan["days_left"]) < 0:
-			var penalty := int(float(int(loan["left"])) * 0.02) + 10
-			loan["left"] = int(loan["left"]) + penalty
-			var seized := mini(money, int(loan["rata"]))
-			money -= seized
-			loan["left"] = maxi(0, int(loan["left"]) - seized)
-			show_message("⏰ Po terminie pożyczki! Odsetki karne +%d zł, bank zabrał z konta %d zł." % [penalty, seized])
-			if int(loan["left"]) <= 0:
-				loan = {}
+	loan["days_left"] = int(loan.get("days_left", 0)) - 1
+	if int(loan["days_left"]) < 0:
+		var penalty := int(float(int(loan["left"])) * 0.02) + 10
+		loan["left"] = int(loan["left"]) + penalty
+		var seized := mini(money, int(loan["rata"]))
+		money -= seized
+		loan["left"] = maxi(0, int(loan["left"]) - seized)
+		show_message("⏰ Po terminie pożyczki! Odsetki karne +%d zł, bank zabrał z konta %d zł. Zostało %d zł." % [penalty, seized, int(loan["left"])])
+		if int(loan["left"]) <= 0:
+			loan = {}
+			show_message("Pożyczka w końcu spłacona. Bank jest zadowolony.")
+	else:
+		var rata_pay := mini(mini(money, int(loan["rata"])), int(loan["left"]))
+		money -= rata_pay
+		loan["left"] = int(loan["left"]) - rata_pay
+		if int(loan["left"]) <= 0:
+			loan = {}
+			show_message("🏦 Ostatnia rata pożyczki pobrana (%d zł) — pożyczka spłacona!" % rata_pay)
+		elif rata_pay < int(loan["rata"]):
+			show_message("🏦 Nowy dzień gry: rata pożyczki pobrana tylko częściowo (%d z %d zł, brak kasy). Zostało %d zł, termin za %d dni." % [rata_pay, int(loan["rata"]), int(loan["left"]), int(loan["days_left"])])
 		else:
-			show_message("Nowy dzień gry. Do terminu pożyczki zostało %d dni." % int(loan["days_left"]))
+			show_message("🏦 Nowy dzień gry: rata pożyczki %d zł pobrana. Zostało %d zł, termin za %d dni." % [rata_pay, int(loan["left"]), int(loan["days_left"])])
+	update_hud()
 
 func carwash_menu() -> void:
 	if car_pos.distance_to(POS_WASH) > 22.0:
@@ -2101,6 +2497,14 @@ func carwash_menu() -> void:
 	menu_button("Zamknij", close_menu)
 
 func wash_pay(price: int, how: String) -> void:
+	if not car_dirty:
+		show_message("Auto jest już czyste — myjnia nie pobierze kasy.")
+		close_menu()
+		return
+	if car_pos.distance_to(POS_WASH) > 22.0 or car_pos.distance_to(player_pos) > 14.0:
+		show_message("Automat: najpierw podjedź autem do myjni i podejdź pieszo do automatu.")
+		close_menu()
+		return
 	if money < price:
 		show_message("Za mało kasy na myjnię (%d zł)." % price)
 		return
@@ -2110,6 +2514,11 @@ func wash_pay(price: int, how: String) -> void:
 	show_message("Przyłóż kartę… płatność %s zaakceptowana! Szczotki i piana myją auto…" % how)
 
 func start_fuel(electric_charger: bool) -> void:
+	if not sequence.is_empty():
+		return
+	if in_car:
+		show_message("Wysiądź z auta (F) przy dystrybutorze/ładowarce i naciśnij E akcja.")
+		return
 	var is_electric: bool = Logic.CARS[car_id]["elektryk"]
 	if electric_charger and not is_electric:
 		show_message("To ładowarka EV — twój grat tankuje benzynę przy dystrybutorze obok.")
@@ -2117,8 +2526,8 @@ func start_fuel(electric_charger: bool) -> void:
 	if not electric_charger and is_electric:
 		show_message("Elektryk nie tankuje benzyny — podepnij kabel ładowarki EV obok.")
 		return
-	if car_pos.distance_to(POS_STATION) > 24.0:
-		show_message("Najpierw podjedź autem pod dystrybutor/ładowarkę.")
+	if car_pos.distance_to(POS_STATION) > 24.0 or car_pos.distance_to(player_pos) > 10.0:
+		show_message("Najpierw podjedź autem pod dystrybutor/ładowarkę, wysiądź (F) i naciśnij E.")
 		return
 	var capacity: float = float(Logic.CARS[car_id]["bak"])
 	var missing := capacity - fuel
@@ -2130,13 +2539,15 @@ func start_fuel(electric_charger: bool) -> void:
 	if amount < 1.0:
 		show_message("Za mało kasy na paliwo/ładowanie.")
 		return
-	start_sequence("charge" if electric_charger else "fuel", 5.0, {"amount": amount, "price": int(amount * price_per), "electric": electric_charger})
+	start_sequence("charge" if electric_charger else "fuel", 5.0, {"amount": amount, "price": int(round(amount * price_per)), "electric": electric_charger})
 	show_message("Chwytasz %s, %s… licznik rośnie: %.1f %s za %d zł." % [
 		"wtyczkę kabla" if electric_charger else "pistolet z wężem",
 		"wpinasz do gniazda auta, dioda ładowania świeci" if electric_charger else "klapka wlewu się otwiera, pistolet wchodzi do wlewu",
-		amount, "kWh" if electric_charger else "l", int(amount * price_per)])
+		amount, "kWh" if electric_charger else "l", int(round(amount * price_per))])
 
 func neighbor_knock(idx: int) -> void:
+	if idx < 0 or idx >= houses.size():
+		return
 	if in_car:
 		show_message("Wysiądź z auta (F), podejdź do drzwi i zapukaj (E).")
 		return
@@ -2168,6 +2579,7 @@ func neighbor_menu(idx: int) -> void:
 	menu_button("Do zobaczenia!", func() -> void:
 		neighbor_say(idx, "Do zobaczenia!")
 		houses[idx]["npc"].visible = false
+		houses[idx]["out"] = false
 		close_menu())
 
 func neighbor_buy(idx: int) -> void:
@@ -2176,13 +2588,20 @@ func neighbor_buy(idx: int) -> void:
 	if sold_to.has(str(nb["imie"])):
 		neighbor_say(idx, "Już kupiłem od ciebie auto, dziękuję!")
 		return
+	if car_pos.distance_to(houses[idx]["door_pos"]) > 18.0:
+		neighbor_say(idx, "Przyprowadź auto pod mój dom, to je obejrzę i może kupię.")
+		return
 	neighbor_say(idx, "Pokaż auto… chodzę wokół i oglądam: kolor, czystość, wyposażenie, cena.")
 	start_sequence("inspect", 3.0, {"idx": idx})
 
 func finish_neighbor_buy(idx: int) -> void:
 	var nb: Dictionary = houses[idx]["neighbor"]
+	var equipment_value := 0
+	for pid in parts_owned:
+		if not str(pid).begins_with("przerobka:") and not str(pid).begins_with("zadanie:"):
+			equipment_value += 150
 	var price := Logic.sale_price(car_id, not car_dirty, car_color_name == str(nb["kolor"]),
-		(1400 if upgrades.get("silnik", false) else 0) + (900 if upgrades.get("opony_terenowe", false) else 0) + (600 if conversion_id != "" else 0))
+		(1400 if upgrades.get("silnik", false) else 0) + (900 if upgrades.get("opony_terenowe", false) else 0) + (500 if upgrades.get("neony", false) else 0) + (500 if upgrades.get("plug", false) else 0) + (600 if conversion_id != "" else 0) + equipment_value)
 	var car_info := {
 		"kolor": car_color_name, "czyste": not car_dirty,
 		"ma": {"opony_terenowe": upgrades.get("opony_terenowe", false), "neony": upgrades.get("neony", false),
@@ -2213,7 +2632,11 @@ func finish_neighbor_buy(idx: int) -> void:
 	else:
 		car_id = str(owned_cars[0])
 		show_message("Sprzedałeś auto za %d zł! Jeździsz teraz: %s." % [price, str(Logic.CARS[car_id]["nazwa"])])
-	fuel = 40.0
+	fuel = minf(40.0, float(Logic.CARS[car_id]["bak"]))
+	speed = 0.0
+	gear = 0
+	engine_on = false
+	lights_on = false
 	spawn_car()
 	save_game()
 
@@ -2237,6 +2660,9 @@ func neighbor_work(idx: int) -> void:
 		neighbor_state[str(nb["imie"])] = state
 		neighbor_say(idx, "Tak! Praca dla ciebie: %s za %d zł. Naciśnij przycisk J praca przy moim domu." % [str(neighbor_job["nazwa"]), int(neighbor_job["zaplata"])])
 	else:
+		# Odmowa też jest pamiętana — nie da się klikać aż wypadnie praca.
+		state["rest_until"] = play_time + 30.0
+		neighbor_state[str(nb["imie"])] = state
 		neighbor_say(idx, "Dziś nie mam pracy, przyjdź później.")
 	update_hud()
 
@@ -2247,8 +2673,13 @@ func neighbor_donation(idx: int) -> void:
 	if float(state.get("donation_refused_until", 0)) > play_time:
 		neighbor_say(idx, "Przecież ci %s, że nie!" % ("mówiłem" if str(nb["plec"]) == "m" else "mówiłam"))
 		return
+	if float(state.get("donation_until", 0)) > play_time:
+		neighbor_say(idx, "Już ci dziś pomogłem. Przyjdź innym razem.")
+		return
 	if rng.randf() < 0.05:
 		var amount := rng.randi_range(20, 100)
+		state["donation_until"] = play_time + 420.0
+		neighbor_state[str(nb["imie"])] = state
 		add_money(amount)
 		neighbor_say(idx, "No dobrze, masz %d zł. Tylko nikomu nie mów!" % amount)
 	else:
@@ -2257,34 +2688,47 @@ func neighbor_donation(idx: int) -> void:
 		neighbor_say(idx, "Nie dam, sam ledwo wiążę koniec z końcem.")
 
 func do_work() -> void:
-	if sequence.get("kind", "") != "":
+	if not sequence.is_empty():
 		return
 	if not neighbor_job.is_empty():
 		var idx := int(neighbor_job.get("idx", -1))
-		if idx >= 0 and idx < houses.size() and (player_pos if not in_car else car_pos).distance_to(houses[idx]["door_pos"]) > 7.0:
+		var near_house: bool = idx >= 0 and idx < houses.size() and (player_pos if not in_car else car_pos).distance_to(houses[idx]["door_pos"]) <= 7.0
+		if near_house:
+			if in_car:
+				show_message("Praca u sąsiada jest pieszo: wysiądź (F) przy jego domu i naciśnij J praca.")
+				return
+			var tool := str(neighbor_job.get("tool", ""))
+			if tool != "" and not tools_owned.has(tool):
+				show_message("Do tej pracy trzeba: %s (kup w sklepie). Praca u sąsiada czeka." % str(Logic.TOOLS[tool]["nazwa"]))
+				return
+			start_sequence("job", 2.5, {})
+			return
+		if not in_car:
 			show_message("Praca jest przy domu sąsiada — jedź tam według nawigacji, wysiądź (F) i naciśnij J praca.")
 			return
-		var tool := str(neighbor_job.get("tool", ""))
-		if tool != "" and not tools_owned.has(tool):
-			show_message("Do tej pracy trzeba: %s (kup w sklepie)." % str(Logic.TOOLS[tool]["nazwa"]))
-			return
-		start_sequence("job", 2.5, {})
-		return
-	if conversion_name != "" or upgrades.get("plug", false):
+		# W aucie daleko od sąsiada: J robi kontrakt/przeróbkę, praca sąsiada czeka.
+	if conversion_name != "" or upgrades.get("plug", false) or not contract.is_empty():
 		if not in_car:
-			show_message("Praca przeróbką: wsiądź do auta (F), potem naciśnij J praca.")
+			show_message("Praca autem: wsiądź do auta (F), potem naciśnij J praca.")
 			return
-		start_sequence("conversion_work", 3.0, {})
-		return
-	if not contract.is_empty():
-		if not in_car:
-			show_message("Kontrakt wykonasz autem: wsiądź (F), potem naciśnij J praca.")
+		if absf(speed) > 0.6:
+			show_message("Zatrzymaj auto HAMULCEM (S), potem J praca.")
 			return
-		start_sequence("contract", 3.0, {})
+		# Kolejna praca autem dopiero po przejechaniu 120 m (nie farmi się J w miejscu).
+		var last_odo := float(contract.get("last_work_odo", -1000.0))
+		if task_reward_pending <= 0 and odometer - last_odo < 120.0:
+			show_message("Przejedź jeszcze %.0f m autem do następnego klienta, potem J praca." % (120.0 - (odometer - last_odo)))
+			return
+		contract["last_work_odo"] = odometer
+		if conversion_name != "" or upgrades.get("plug", false):
+			start_sequence("conversion_work", 3.0, {})
+		else:
+			start_sequence("contract", 3.0, {})
 		return
-	show_message("Brak pracy. Zapytaj sąsiada o pracę albo zamontuj przeróbkę.")
+	show_message("Brak pracy. Zapytaj sąsiada o pracę (E przy drzwiach) albo zamontuj przeróbkę w garażu.")
 
 func update_police(delta: float) -> void:
+	delta = minf(delta, 0.05)
 	police_cooldown = maxf(0.0, police_cooldown - delta)
 	if chase:
 		# Pościg po kradzieży: radiowóz jedzie za graczem.
@@ -2293,7 +2737,7 @@ func update_police(delta: float) -> void:
 		dir.y = 0
 		var dist := dir.length()
 		if dist > 0.1:
-			police_pos += dir.normalized() * minf(dist, (13.0 + float(wanted) * 2.0) * delta)
+			police_pos += dir.normalized() * minf(dist, (6.4 + float(wanted) * 0.5) * delta)
 			police_root.rotation.y = atan2(-dir.x, -dir.z)
 		chase_timer -= delta
 		if dist < 3.2:
@@ -2323,7 +2767,7 @@ func update_police(delta: float) -> void:
 			add_money(-fine)
 			show_message("🚓 Policja! Jechałeś %.0f km/h przy limicie 50. Mandat %d zł (jak w Polsce). Dług spłacisz w sklepie." % [kmh, fine])
 	# Kradzież: wyszedłeś ze sklepu z niezapłaconą częścią.
-	if not carried_item.is_empty() and not chase and player_pos.distance_to(POS_SHOP) > 17.0 and not in_car:
+	if not carried_item.is_empty() and not chase and (car_pos if in_car else player_pos).distance_to(POS_SHOP) > 17.0:
 		chase = true
 		chase_timer = 26.0
 		wanted += 1
@@ -2344,15 +2788,17 @@ func bailiff_seize() -> void:
 	total -= cash_taken
 	if cash_taken > 0:
 		taken.append("%d zł z konta" % cash_taken)
-	while total > 0 and not tools_owned.is_empty():
-		var key: String = tools_owned.keys()[0]
-		taken.append(str(Logic.TOOLS[key]["nazwa"]))
-		total -= int(Logic.TOOLS[key]["cena"])
-		tools_owned.erase(key)
 	while total > 0 and not parts_owned.is_empty():
 		taken.append(str(parts_owned[0]))
 		total -= 200
 		parts_owned.remove_at(0)
+	while total > 0 and not tools_owned.is_empty():
+		var keys: Array = tools_owned.keys()
+		keys.sort_custom(func(a: String, b: String) -> bool: return int(Logic.TOOLS[a]["cena"]) < int(Logic.TOOLS[b]["cena"]))
+		var key: String = keys[0]
+		taken.append(str(Logic.TOOLS[key]["nazwa"]))
+		total -= int(Logic.TOOLS[key]["cena"])
+		tools_owned.erase(key)
 	if total > 0:
 		debt += total
 		taken.append("dług %d zł" % total)
@@ -2485,7 +2931,11 @@ func update_sequence(delta: float) -> void:
 		"enter":
 			if data.get("exit", false):
 				in_car = false
+				speed = 0.0
 				player_pos = car_pos + Vector3(-2.4, 0, 0).rotated(Vector3.UP, car_yaw)
+				for offset in [Vector3(2.4, 0, 0), Vector3(0, 0, -3.2), Vector3(0, 0, 3.2)]:
+					if collides(player_pos, 0.42):
+						player_pos = car_pos + offset.rotated(Vector3.UP, car_yaw)
 				player_yaw = car_yaw
 				player.visible = not fpp
 				show_message("Wysiadłeś. Teraz masz strzałki chodzenia, E akcja i F wsiądź. Kontrolki auta zniknęły.")
@@ -2499,6 +2949,8 @@ func update_sequence(delta: float) -> void:
 		"wash":
 			car_dirty = false
 			spawn_car()
+			for sl in car.get("headlights", []):
+				(sl as SpotLight3D).light_energy = 6.5 if lights_on else 0.0
 			show_message("Auto umyte i błyszczy! Sąsiad chętniej je kupi.")
 		"fuel", "charge":
 			var amount: float = data.get("amount", 0)
@@ -2509,6 +2961,8 @@ func update_sequence(delta: float) -> void:
 			finish_neighbor_buy(int(data.get("idx", 0)))
 		"job":
 			var pay := int(neighbor_job.get("zaplata", 0))
+			if table_pro:
+				pay = int(pay * 1.1)
 			add_money(pay)
 			add_xp(60)
 			show_message("Praca wykonana: %s. Zarobiłeś %d zł!" % [str(neighbor_job.get("nazwa", "")), pay])
@@ -2530,7 +2984,9 @@ func update_sequence(delta: float) -> void:
 			add_money(pay3)
 			add_xp(90)
 			show_message("Kontrakt wykonany: %s. +%d zł! Nowy kontrakt już czeka." % [str(contract.get("nazwa", "")), pay3])
+			var last_odo := float(contract.get("last_work_odo", odometer))
 			contract = Logic.make_contract(rng, level)
+			contract["last_work_odo"] = last_odo
 		"bailiff":
 			bailiff_root.visible = false
 	update_hud()
@@ -2539,9 +2995,11 @@ func is_night() -> bool:
 	return time_of_day < 6.5 or time_of_day > 19.5
 
 func update_day_night(delta: float) -> void:
+	delta = minf(delta, 0.1)
 	var prev := time_of_day
-	time_of_day = fmod(time_of_day + delta * 24.0 / 240.0, 24.0)
-	if prev < 7.0 and time_of_day >= 7.0:
+	var advance := delta * 24.0 / 240.0
+	time_of_day = fmod(time_of_day + advance, 24.0)
+	if (prev < 7.0 and prev + advance >= 7.0) or prev + advance >= 31.0:
 		update_loan()
 	var sun_angle := (time_of_day - 6.0) / 12.0 * PI # wschód 6:00, zachód 18:00
 	var elevation := sin(sun_angle)
@@ -2660,10 +3118,20 @@ func save_game() -> void:
 		"conversion_id": conversion_id, "conversion_name": conversion_name,
 		"fuel": fuel, "loan": loan, "build_stage": build_stage, "parts_owned": parts_owned,
 		"sold_to": sold_to, "wanted": wanted, "has_phone": has_phone, "task_reward_pending": task_reward_pending,
+		"contract": contract, "neighbor_job": neighbor_job, "neighbor_state": neighbor_state,
+		"play_time": play_time, "time_of_day": time_of_day, "odometer": odometer,
+		"car_pos": [car_pos.x, car_pos.y, car_pos.z], "car_yaw": car_yaw,
+		"player_pos": [player_pos.x, player_pos.y, player_pos.z], "player_yaw": player_yaw,
+		"in_car": in_car, "gear": gear, "lights_on": lights_on, "fpp": fpp,
+		"engine_start_attempts": engine_start_attempts,
+		"carried_item": carried_item,
 	}
-	var f := FileAccess.open("user://caredit_save.json", FileAccess.WRITE)
-	if f:
-		f.store_string(JSON.stringify(data))
+	# Zapis przez plik tymczasowy — przerwany zapis nie psuje poprzedniego.
+	var tmp := FileAccess.open("user://caredit_save.tmp", FileAccess.WRITE)
+	if tmp:
+		tmp.store_string(JSON.stringify(data))
+		tmp.close()
+		DirAccess.rename_absolute("user://caredit_save.tmp", "user://caredit_save.json")
 
 func load_game() -> void:
 	if not FileAccess.file_exists("user://caredit_save.json"):
@@ -2675,77 +3143,242 @@ func load_game() -> void:
 	if typeof(parsed) != TYPE_DICTIONARY:
 		return
 	var d: Dictionary = parsed
-	money = int(d.get("money", money))
-	debt = int(d.get("debt", 0))
-	level = int(d.get("level", 1))
-	xp = int(d.get("xp", 0))
+	money = maxi(0, int(d.get("money", money)))
+	debt = maxi(0, int(d.get("debt", 0)))
+	level = clampi(int(d.get("level", 1)), 1, 99)
+	xp = maxi(0, int(d.get("xp", 0)))
+	tools_owned.clear()
 	for t in d.get("tools", []):
-		tools_owned[str(t)] = true
+		if Logic.TOOLS.has(str(t)):
+			tools_owned[str(t)] = true
 	has_table = bool(d.get("has_table", false))
-	table_placed = bool(d.get("table_placed", false))
+	table_placed = bool(d.get("table_placed", false)) and has_table
 	table_pro = bool(d.get("table_pro", false))
-	tutorial_step = int(d.get("tutorial_step", 0))
+	tutorial_step = clampi(int(d.get("tutorial_step", 0)), 0, 9)
 	car_id = str(d.get("car_id", "golfik"))
-	owned_cars = d.get("owned_cars", ["golfik"])
+	if not Logic.CARS.has(car_id):
+		car_id = "golfik"
+	owned_cars = []
+	for c in d.get("owned_cars", ["golfik"]):
+		if Logic.CARS.has(str(c)) and not owned_cars.has(str(c)):
+			owned_cars.append(str(c))
+	if owned_cars.is_empty():
+		owned_cars = ["golfik"]
+	if not owned_cars.has(car_id):
+		owned_cars.append(car_id)
 	car_color_name = str(d.get("car_color_name", "szary"))
+	if not COLORS.has(car_color_name):
+		car_color_name = "szary"
 	car_dirty = bool(d.get("car_dirty", true))
 	engine_fixed = bool(d.get("engine_fixed", false))
 	body_fixed = bool(d.get("body_fixed", false))
-	upgrades = d.get("upgrades", upgrades)
+	var saved_upgrades: Dictionary = d.get("upgrades", {})
+	for key in upgrades.keys():
+		upgrades[key] = bool(saved_upgrades.get(key, false))
 	conversion_id = str(d.get("conversion_id", ""))
 	conversion_name = str(d.get("conversion_name", ""))
-	fuel = float(d.get("fuel", 18.0))
-	loan = d.get("loan", {})
-	build_stage = int(d.get("build_stage", -1))
-	parts_owned = d.get("parts_owned", [])
-	sold_to = d.get("sold_to", [])
-	wanted = int(d.get("wanted", 0))
+	fuel = clampf(float(d.get("fuel", 18.0)), 0.0, float(Logic.CARS[car_id]["bak"]))
+	loan = d.get("loan", {}) if typeof(d.get("loan", {})) == TYPE_DICTIONARY else {}
+	if not loan.is_empty() and int(loan.get("left", 0)) <= 0:
+		loan = {}
+	build_stage = clampi(int(d.get("build_stage", -1)), -1, 12)
+	if build_stage >= 12 and not owned_cars.has("zbudowane"):
+		owned_cars.append("zbudowane")
+	parts_owned = d.get("parts_owned", []) if typeof(d.get("parts_owned", [])) == TYPE_ARRAY else []
+	sold_to = d.get("sold_to", []) if typeof(d.get("sold_to", [])) == TYPE_ARRAY else []
+	wanted = clampi(int(d.get("wanted", 0)), 0, 5)
 	has_phone = bool(d.get("has_phone", false))
-	task_reward_pending = int(d.get("task_reward_pending", 0))
+	task_reward_pending = maxi(0, int(d.get("task_reward_pending", 0)))
+	contract = d.get("contract", {}) if typeof(d.get("contract", {})) == TYPE_DICTIONARY else {}
+	neighbor_job = d.get("neighbor_job", {}) if typeof(d.get("neighbor_job", {})) == TYPE_DICTIONARY else {}
+	neighbor_state = d.get("neighbor_state", {}) if typeof(d.get("neighbor_state", {})) == TYPE_DICTIONARY else {}
+	play_time = maxf(0.0, float(d.get("play_time", 0.0)))
+	time_of_day = fmod(maxf(0.0, float(d.get("time_of_day", 10.0))), 24.0)
+	odometer = maxf(0.0, float(d.get("odometer", 0.0)))
+	var cp: Array = d.get("car_pos", [])
+	if cp.size() == 3:
+		car_pos = Vector3(clampf(float(cp[0]), -128, 128), 0, clampf(float(cp[2]), -92, 92))
+	car_yaw = float(d.get("car_yaw", 0.0))
+	var pp: Array = d.get("player_pos", [])
+	if pp.size() == 3:
+		player_pos = Vector3(clampf(float(pp[0]), -128, 128), 0, clampf(float(pp[2]), -92, 92))
+	player_yaw = float(d.get("player_yaw", 0.0))
+	in_car = bool(d.get("in_car", true))
+	gear = clampi(int(d.get("gear", 0)), 0, 3)
+	lights_on = bool(d.get("lights_on", false))
+	fpp = bool(d.get("fpp", true))
+	engine_start_attempts = maxi(0, int(d.get("engine_start_attempts", 0)))
+	engine_on = false
+	speed = 0.0
 	car_rust = not body_fixed
+	carried_item = d.get("carried_item", {}) if typeof(d.get("carried_item", {})) == TYPE_DICTIONARY else {}
+	if not carried_item.is_empty():
+		call_deferred("restore_carried")
+
+func restore_carried() -> void:
+	if carried_item.is_empty() or player == null:
+		return
+	if carried_node:
+		carried_node.queue_free()
+	carried_node = Node3D.new()
+	add_child(carried_node)
+	carried_node.scale = Vector3.ONE * 0.85
+	shop_item_visual(carried_node, carried_item, str(carried_item.get("dzial", "")), Color(0.8, 0.5, 0.25))
+	carried_node.global_position = player_pos + Vector3(0, 1.02, 0)
 
 func run_self_test() -> void:
-	var ok := true
-	ok = ok and Logic.conversions().size() >= 100
-	ok = ok and Logic.build_parts().size() == 17
-	ok = ok and Logic.NEIGHBORS.size() == 12
-	ok = ok and Logic.fine_for_speed(80.0) == 400
-	ok = ok and Logic.loan_total(1000) == 1100
-	ok = ok and shop_shelf_items.size() >= 32
-	ok = ok and houses.size() == 12
-	ok = ok and Updater.self_test()
-	# Ścieżka gracza: silnik -> D -> GAZ rusza, HAMULEC zatrzymuje, R cofa.
+	# Asercje ścieżki gracza: każda porażka ma nazwę, żeby regresja była widoczna.
+	var fails: Array = []
+	var chk := func(cond: bool, label: String) -> void:
+		if not cond:
+			fails.append(label)
+	rng.seed = 12345
+	var save_backup := ""
+	var had_save := FileAccess.file_exists("user://caredit_save.json")
+	if had_save:
+		var bf := FileAccess.open("user://caredit_save.json", FileAccess.READ)
+		if bf:
+			save_backup = bf.get_as_text()
+	# --- Dane i aktualizacje tylko stabilne ---
+	chk.call(Logic.conversions().size() >= 100, "przerobki>=100")
+	chk.call(Logic.build_parts().size() == 17, "czesci-budowy=17")
+	chk.call(Logic.NEIGHBORS.size() == 12, "sasiedzi=12")
+	chk.call(Logic.fine_for_speed(80.0) == 400, "mandat-80")
+	chk.call(Logic.loan_total(1000) == 1100, "pozyczka-koszt")
+	chk.call(shop_shelf_items.size() >= 32, "polki>=32")
+	chk.call(houses.size() == 12, "domy=12")
+	chk.call(Updater.self_test(), "updater-tylko-stabilne")
+	var cats: Array = []
+	for conv in Logic.conversions():
+		if not cats.has(str(conv["kategoria"])):
+			cats.append(str(conv["kategoria"]))
+	for cat in cats:
+		chk.call(cat in ["Praca", "Sport", "Styl", "Teren", "Służby", "Wypoczynek"], "kategoria-menu:" + cat)
+	# --- Samouczek: cel na starcie prowadzi do sklepu ---
+	has_table = false
+	table_placed = false
+	chk.call(current_goal().contains("Samouczek 1/5"), "samouczek-cel-1")
+	# --- Jazda: D+GAZ rusza, HAMULEC zatrzymuje, R cofa, P/N nie jadą ---
 	in_car = true
 	engine_on = true
 	gear = 3
 	speed = 0.0
+	stuck = false
+	fuel = 18.0
+	car_id = "golfik"
 	car_pos = Vector3(0, 0, 0)
 	car_yaw = 0.0
+	sequence = {}
 	touch_held = {"gas": true}
 	for i in range(30):
 		drive(1.0 / 30.0)
-	ok = ok and speed > 2.0 and car_pos.z < -0.5
+	chk.call(speed > 2.0 and car_pos.z < -0.5, "jazda-przod")
 	touch_held = {"brake": true}
 	for i in range(60):
 		drive(1.0 / 30.0)
-	ok = ok and absf(speed) < 0.2
+	chk.call(absf(speed) < 0.2, "hamulec-zatrzymuje")
 	gear = 1
 	for i in range(30):
 		drive(1.0 / 30.0)
-	ok = ok and speed < -1.0
-	# H bez potrzeby: bez opłaty i bez przesunięcia auta.
+	chk.call(speed < -1.0, "cofanie-R")
+	touch_held = {"gas": true}
+	speed = 0.0
+	gear = 0
+	var pos_p := car_pos
+	for i in range(30):
+		drive(1.0 / 30.0)
+	chk.call(car_pos.distance_to(pos_p) < 0.05, "P-nie-jedzie")
+	gear = 2
+	for i in range(30):
+		drive(1.0 / 30.0)
+	chk.call(car_pos.distance_to(pos_p) < 0.05, "N-nie-jedzie")
+	# Hamulec bez silnika też zatrzymuje.
+	engine_on = false
+	gear = 3
+	speed = 6.0
+	touch_held = {"brake": true}
+	for i in range(40):
+		drive(1.0 / 30.0)
+	chk.call(absf(speed) < 0.2, "hamulec-bez-silnika")
+	# Biegu P/R nie wrzucisz przy prędkości.
+	engine_on = true
+	speed = 10.0
+	gear = 3
+	set_gear(1)
+	chk.call(gear == 3, "R-przy-predkosci-blokada")
+	set_gear(0)
+	chk.call(gear == 3, "P-przy-predkosci-blokada")
+	speed = 0.0
+	set_gear(1)
+	chk.call(gear == 1, "R-po-zatrzymaniu")
+	# Skręt przy dużej prędkości nie obraca auta jak bączka.
+	gear = 3
+	speed = 30.0
+	steer = 0.55
+	car_yaw = 0.0
+	car_pos = Vector3(0, 0, 0)
+	touch_held = {"gas": true, "left": true}
+	drive(1.0 / 30.0)
+	chk.call(absf(car_yaw) > 0.001 and absf(car_yaw) < 0.04, "skret-przy-predkosci")
+	# Kolizja: przód auta zatrzymuje się przed ścianą.
+	colliders.append(Rect2(10, -1, 2, 2))
+	car_pos = Vector3(5, 0, 0)
+	car_yaw = -PI / 2.0
+	speed = 8.0
+	steer = 0.0
+	touch_held = {"gas": true}
+	for i in range(60):
+		drive(1.0 / 30.0)
+	chk.call(car_pos.x < 8.3 and absf(speed) < 0.2, "kolizja-przod")
+	colliders.pop_back()
+	# Puste paliwo gasi silnik.
+	car_pos = Vector3(0, 0, 0)
+	car_yaw = 0.0
+	fuel = 0.001
+	engine_on = true
+	speed = 5.0
+	for i in range(30):
+		drive(1.0 / 30.0)
+	chk.call(not engine_on and fuel <= 0.0, "paliwo-koniec-gasi")
+	fuel = 18.0
+	touch_held.clear()
+	# --- H: bez potrzeby za darmo, przy zakopaniu pomaga ---
 	speed = 0.0
 	gear = 0
 	stuck = false
-	fuel = 18.0
-	var money_before := money
+	money = 1000
 	var pos_before := car_pos
 	roadside_help()
-	ok = ok and money == money_before and car_pos == pos_before
-	# Kontrolki zależne od stanu.
+	chk.call(money == 1000 and car_pos == pos_before, "H-bez-potrzeby")
+	stuck = true
+	roadside_help()
+	chk.call(money == 750 and not stuck and gear == 0, "H-pomoc-platna")
+	# --- Odkopywanie E x4 i brak natychmiastowego ponownego zakopania ---
+	tools_owned["lopata_snieg"] = true
+	car_pos = snow_zones[0]
+	stuck = true
+	dig_count = 0
+	for i in range(4):
+		sequence = {}
+		dig_out()
+	chk.call(not stuck, "odkopanie-x4")
+	sequence = {}
+	engine_on = true
+	gear = 3
+	speed = 0.0
+	touch_held = {"gas": true}
+	for i in range(15):
+		drive(1.0 / 30.0)
+	chk.call(not stuck, "odkopanie-bez-recydywy")
+	touch_held.clear()
+	# --- Wysiadanie zmienia kontrolki, wsiadanie przywraca ---
+	in_car = true
+	speed = 0.0
+	sequence = {}
 	show_touch = true
-	touch_layer.visible = true
-	in_car = false
+	toggle_enter_car()
+	update_sequence(1.3)
+	chk.call(not in_car, "wysiadanie")
 	refresh_touch_controls()
 	var foot_ok := true
 	var car_hidden := true
@@ -2755,41 +3388,330 @@ func run_self_test() -> void:
 			car_hidden = false
 		if str(entry["group"]) == "foot" and not b.visible:
 			foot_ok = false
-	ok = ok and foot_ok and car_hidden
-	in_car = true
+	chk.call(foot_ok and car_hidden, "kontrolki-pieszo")
+	toggle_enter_car()
+	update_sequence(1.3)
+	chk.call(in_car, "wsiadanie")
 	refresh_touch_controls()
 	for entry in touch_buttons:
 		var b2 := entry["button"] as Button
 		if str(entry["group"]) == "foot" and b2.visible:
-			ok = false
+			chk.call(false, "kontrolki-auto-bez-pieszych")
+	# Kamera TPP obraca się myszką wokół auta.
+	fpp = false
+	player_yaw = 0.0
+	pitch = -0.08
+	update_camera(0.016)
+	var cam_a := camera.global_position
+	player_yaw = 1.2
+	update_camera(0.016)
+	chk.call(camera.global_position.distance_to(cam_a) > 2.0, "kamera-tpp-orbita")
+	fpp = true
+	player_yaw = 0.0
+	# Chodzenie: ślizg wzdłuż ściany.
+	in_car = false
+	colliders.append(Rect2(20, -5, 1, 10))
+	player_pos = Vector3(19, 0, 0)
+	player_yaw = 0.0
+	car_pos = Vector3(-60, 0, 40)
+	touch_held = {"walk_forward": true, "walk_right": true}
+	for i in range(30):
+		walk(1.0 / 30.0)
+	chk.call(player_pos.z < -0.5 and player_pos.x < 19.7, "chodzenie-slizg")
+	colliders.pop_back()
 	touch_held.clear()
-	# Ścieżka zarabiania: zestaw startowy -> stół -> zadanie -> montaż -> nagroda J.
+	# Podpowiedzi klawiszy zgodne z działaniem.
+	in_car = false
+	handle_key(KEY_I)
+	chk.call(hud_message.text.contains("F"), "hint-silnik-pieszo")
+	handle_key(KEY_R)
+	chk.call(hud_message.text.contains("bieg R"), "hint-cofanie-R")
+	# --- Sklep: zestaw startowy, brak podwójnej opłaty, stół ---
 	money = 1000
 	has_table = false
 	table_placed = false
 	tools_owned.clear()
 	parts_owned.clear()
 	conversion_name = ""
+	conversion_id = ""
 	task_reward_pending = 0
-	buy_item({"id": "zestaw_startowy", "nazwa": "Zestaw", "cena": 650})
-	ok = ok and money == 350 and has_table and tools_owned.size() >= 10
+	upgrades = {"silnik": false, "opony_terenowe": false, "neony": false, "plug": false, "opony": false}
+	chk.call(buy_item({"id": "zestaw_startowy", "nazwa": "Zestaw", "cena": 650}), "zestaw-kupno")
+	chk.call(money == 350 and has_table and tools_owned.size() >= 10, "zestaw-zawartosc")
+	chk.call(not buy_item({"id": "zestaw_startowy", "nazwa": "Zestaw", "cena": 650}) and money == 350, "zestaw-bez-dubla")
 	garage_menu()
 	close_menu()
-	ok = ok and table_placed
-	money += 1000
+	chk.call(table_placed, "stol-postawiony")
+	# Część z półki o innym id niż menu też działa (silnik_mocniejszy).
+	money = 5000
+	chk.call(buy_item({"id": "silnik_mocniejszy", "nazwa": "Mocniejszy silnik", "cena": 1800}), "polka-silnik-kupno")
+	chk.call(bool(upgrades["silnik"]) and money == 3200, "polka-silnik-dziala")
+	chk.call(not buy_item({"id": "silnik_mocniejszy", "nazwa": "Mocniejszy silnik", "cena": 1800}) and money == 3200, "polka-silnik-bez-dubla")
+	# Kasa: telefon z półki, płatność raz.
+	has_phone = false
+	carried_item = {"id": "telefon", "nazwa": "Telefon", "cena": 499}
+	pay_at_till(carried_item, "kartą")
+	chk.call(has_phone and carried_item.is_empty() and money == 2701, "kasa-telefon")
+	sequence = {}
+	# Lakierowanie z półki: płacisz raz, zamknięcie menu zwraca kasę.
+	carried_item = {"id": "lakierowanie", "nazwa": "Lakierowanie", "cena": 1800}
+	pay_at_till(carried_item, "gotówką")
+	chk.call(money == 901 and menu_open, "lakier-zaplacone-raz")
+	sequence = {}
+	close_menu()
+	chk.call(money == 2701, "lakier-zwrot-bez-koloru")
+	# Kradzież: nie wsiądziesz z częścią, alarm i komornik.
+	in_car = false
+	player_pos = car_pos + Vector3(2, 0, 0)
+	carried_item = {"id": "spoiler", "nazwa": "Spoiler", "cena": 300}
+	toggle_enter_car()
+	chk.call(not in_car, "kradziez-bez-wsiadania")
+	player_pos = POS_SHOP + Vector3(0, 0, 25)
+	chase = false
+	update_police(0.016)
+	chk.call(chase, "kradziez-alarm")
+	money = 1000
+	bailiff_seize()
+	chk.call(carried_item.is_empty() and money == 400, "komornik-zabiera")
+	sequence = {}
+	chase = false
+	# --- Montaż zadania i wypłata J, bez farmienia w miejscu ---
+	money = 1350
 	parts_owned.append("zadanie:neony")
 	for stage in range(8):
 		mount_stage("zadanie:neony", stage)
 	close_menu()
-	ok = ok and conversion_name == "neony" and task_reward_pending == 1050
+	chk.call(conversion_name.contains("Neony") and task_reward_pending == 1050 and bool(upgrades["neony"]), "montaz-neony")
 	in_car = true
+	speed = 0.0
 	sequence = {}
 	var money_before_work := money
 	do_work()
-	ok = ok and str(sequence.get("kind", "")) == "conversion_work"
+	chk.call(str(sequence.get("kind", "")) == "conversion_work", "praca-start")
 	update_sequence(3.1)
-	ok = ok and money > money_before_work + 1050 and task_reward_pending == 0
-	print("CarEdit self-test: ", "OK" if ok else "FAIL",
+	chk.call(money > money_before_work + 1050 and task_reward_pending == 0, "praca-wyplata-nagrody")
+	do_work()
+	chk.call(sequence.is_empty(), "praca-bez-farmienia")
+	odometer += 130.0
+	do_work()
+	chk.call(str(sequence.get("kind", "")) == "conversion_work", "praca-po-przejechaniu")
+	update_sequence(3.1)
+	# Kontrakt płaci i odnawia się.
+	conversion_name = ""
+	upgrades["plug"] = false
+	contract = {"nazwa": "Test", "nagroda": 500, "cel": "x", "last_work_odo": odometer - 200.0}
+	money_before_work = money
+	do_work()
+	chk.call(str(sequence.get("kind", "")) == "contract", "kontrakt-start")
+	update_sequence(3.1)
+	chk.call(money >= money_before_work + 500 and str(contract.get("nazwa", "")) != "", "kontrakt-wyplata")
+	# Praca u sąsiada płaci przy jego domu.
+	in_car = false
+	neighbor_job = {"nazwa": "Test", "zaplata": 200, "tool": "", "idx": 0}
+	player_pos = houses[0]["door_pos"]
+	money_before_work = money
+	do_work()
+	chk.call(str(sequence.get("kind", "")) == "job", "praca-sasiad-start")
+	update_sequence(2.6)
+	chk.call(money > money_before_work and neighbor_job.is_empty(), "praca-sasiad-wyplata")
+	# --- Przeróbka tylko do swojego auta ---
+	car_id = "golfik"
+	level = 5
+	money = 10000
+	var conv_wrong: Dictionary = {}
+	var conv_right: Dictionary = {}
+	for conv in Logic.conversions():
+		if str(conv["id"]) == "plug_sniezny_teslo":
+			conv_wrong = conv
+		if str(conv["id"]) == "plug_sniezny_golfik":
+			conv_right = conv
+	chk.call(not buy_conversion(conv_wrong) and money == 10000, "przerobka-zle-auto")
+	chk.call(buy_conversion(conv_right) and parts_owned.has("przerobka:plug_sniezny_golfik"), "przerobka-dobre-auto")
+	chk.call(not buy_conversion(conv_right), "przerobka-bez-dubla")
+	parts_owned.erase("przerobka:plug_sniezny_golfik")
+	# --- Budowa od zera: 12 etapów, wybór karoserii i silnika ---
+	for key in Logic.TOOLS.keys():
+		tools_owned[key] = true
+	parts_owned = ["karoseria_sedan", "silnik_elektryczny", "skrzynia_automat", "kola_zestaw", "hamulce_zestaw", "zawieszenie_zestaw", "wnetrze_zestaw", "swiatla_zestaw", "szyby_zestaw", "wydech_zestaw", "akumulator", "chlodnica"]
+	build_stage = 0
+	table_placed = true
+	for i in range(12):
+		build_step()
+		sequence = {}
+	chk.call(build_stage == 12 and owned_cars.has("zbudowane"), "budowa-od-zera")
+	# --- Bank: umowa, rata automatyczna, spłata, kara po terminie ---
+	level = 1
+	loan = {}
+	money = 1000
+	sign_loan(1000)
+	close_menu()
+	chk.call(money == 2000 and int(loan["left"]) == 1100 and int(loan["rata"]) == 158, "pozyczka-umowa")
+	update_loan()
+	chk.call(money == 1842 and int(loan["left"]) == 942 and int(loan["days_left"]) == 6, "pozyczka-rata")
+	repay_loan(942)
+	chk.call(loan.is_empty() and money == 900, "pozyczka-splata")
+	sign_loan(3000)
+	chk.call(loan.is_empty(), "pozyczka-limit-poziomu")
+	loan = {"left": 100, "rata": 50, "days_left": 0}
+	money = 200
+	update_loan()
+	chk.call(money == 150 and int(loan["left"]) == 62, "pozyczka-kara-po-terminie")
+	loan = {}
+	# --- Myjnia i tankowanie/ładowanie ---
+	car_dirty = true
+	money = 1000
+	car_pos = POS_WASH + Vector3(0, 0, 10)
+	player_pos = car_pos + Vector3(3, 0, 0)
+	wash_pay(40, "kartą")
+	update_sequence(4.1)
+	chk.call(not car_dirty and money == 960, "myjnia")
+	wash_pay(40, "kartą")
+	chk.call(money == 960, "myjnia-czyste-bez-oplaty")
+	close_menu()
+	car_id = "golfik"
+	spawn_car()
+	fuel = 10.0
+	money = 1000
+	car_pos = POS_STATION
+	player_pos = POS_STATION + Vector3(2, 0, 0)
+	in_car = false
+	sequence = {}
+	start_fuel(true)
+	chk.call(sequence.is_empty(), "ladowarka-nie-dla-grata")
+	start_fuel(false)
+	chk.call(str(sequence.get("kind", "")) == "fuel", "tankowanie-start")
+	update_sequence(5.1)
+	chk.call(fuel > 40.0 and money < 1000, "tankowanie-efekt")
+	car_id = "teslo"
+	spawn_car()
+	fuel = 10.0
+	money = 1000
+	start_fuel(false)
+	chk.call(sequence.is_empty(), "benzyna-nie-dla-elektryka")
+	start_fuel(true)
+	update_sequence(5.1)
+	chk.call(fuel >= 59.0 and money == 910, "ladowanie-efekt")
+	car_id = "golfik"
+	spawn_car()
+	# --- Sąsiad: odmowa darowizny pamiętana 7 minut ---
+	neighbor_state.erase("Marek")
+	var refused := false
+	for i in range(80):
+		neighbor_state.erase("Marek")
+		money = 500
+		neighbor_donation(0)
+		var st: Dictionary = neighbor_state.get("Marek", {})
+		if float(st.get("donation_refused_until", 0)) > play_time:
+			refused = true
+			break
+	chk.call(refused, "darowizna-odmowa")
+	money = 500
+	var refused_until := float(neighbor_state["Marek"]["donation_refused_until"])
+	neighbor_donation(0)
+	chk.call(money == 500 and float(neighbor_state["Marek"]["donation_refused_until"]) == refused_until, "darowizna-pamiec-7min")
+	play_time += 421.0
+	neighbor_donation(0)
+	var st2: Dictionary = neighbor_state.get("Marek", {})
+	chk.call(float(st2.get("donation_refused_until", 0)) > play_time or float(st2.get("donation_until", 0)) > play_time, "darowizna-po-7min-znowu")
+	# Praca sąsiada: odmowa też ma cooldown.
+	neighbor_state["Marek"] = {"rest_until": play_time + 30.0}
+	neighbor_job = {}
+	neighbor_work(0)
+	chk.call(neighbor_job.is_empty(), "praca-sasiad-cooldown")
+	# Sprzedaż: brudne auto odrzucone, czyste z wyposażeniem kupione.
+	sold_to.erase("Marek")
+	car_id = "golfik"
+	car_color_name = "niebieski"
+	car_dirty = true
+	upgrades = {"silnik": false, "opony_terenowe": true, "neony": false, "plug": false, "opony": false}
+	debt = 0
+	level = 1
+	car_pos = houses[0]["door_pos"] + Vector3(3, 0, 0)
+	money = 1000
+	finish_neighbor_buy(0)
+	chk.call(money == 1000 and not sold_to.has("Marek"), "sprzedaz-brudne-odmowa")
+	car_dirty = false
+	finish_neighbor_buy(0)
+	chk.call(money == 3600 and sold_to.has("Marek"), "sprzedaz-sukces")
+	money = 5000
+	chk.call(buy_item({"id": "spoiler", "nazwa": "Spoiler", "cena": 650}), "wyposazenie-kupno")
+	chk.call(not buy_item({"id": "spoiler", "nazwa": "Spoiler", "cena": 650}) and money == 4350, "wyposazenie-bez-dubla")
+	parts_owned.erase("spoiler")
+	# --- Policja: mandat i ucieczka ---
+	in_car = true
+	speed = 22.0
+	car_pos = Vector3(0, 0, 0)
+	police_pos = car_pos
+	police_cooldown = 0.0
+	chase = false
+	carried_item = {}
+	money = 1000
+	update_police(0.001)
+	chk.call(money == 600, "mandat-policja")
+	chase = true
+	chase_timer = 0.01
+	police_pos = Vector3(80, 0, 0)
+	update_police(0.02)
+	chk.call(not chase, "poscig-ucieczka")
+	# Klawisz biegu działa od razu po odpaleniu silnika (sekwencja zegarów).
+	in_car = true
+	gear = 0
+	sequence = {"kind": "gauge_test", "t": 0.0, "dur": 0.9, "data": {}}
+	handle_key(KEY_4)
+	chk.call(gear == 3, "bieg-od-razu-po-silniku")
+	sequence = {}
+	# --- Zapis/wczytanie kompletne + sanityzacja ---
+	money = 4321
+	debt = 111
+	level = 3
+	xp = 77
+	car_id = "teslo"
+	owned_cars = ["golfik", "teslo"]
+	car_color_name = "czerwony"
+	fuel = 33.0
+	contract = {"nazwa": "Zapisany", "nagroda": 999, "cel": "x", "last_work_odo": 12.0}
+	neighbor_state = {"Marek": {"donation_refused_until": play_time + 100.0}}
+	neighbor_job = {"nazwa": "Zapisana", "zaplata": 200, "tool": "", "idx": 1}
+	car_pos = Vector3(11, 0, -7)
+	car_yaw = 0.5
+	player_pos = Vector3(12, 0, -6)
+	in_car = false
+	gear = 2
+	time_of_day = 21.5
+	odometer = 1234.0
+	carried_item = {"id": "spoiler", "nazwa": "Spoiler", "cena": 650, "dzial": "KAROSERIE"}
+	save_game()
+	money = 0
+	debt = 0
+	level = 1
+	car_id = "golfik"
+	contract = {}
+	neighbor_state = {}
+	neighbor_job = {}
+	car_pos = Vector3.ZERO
+	in_car = true
+	load_game()
+	chk.call(money == 4321 and debt == 111 and level == 3 and car_id == "teslo", "zapis-podstawy")
+	chk.call(str(contract.get("nazwa", "")) == "Zapisany" and str(neighbor_job.get("nazwa", "")) == "Zapisana", "zapis-kontrakt-praca")
+	chk.call(neighbor_state.has("Marek") and car_pos.distance_to(Vector3(11, 0, -7)) < 0.01 and not in_car and gear == 2, "zapis-stan-swiata")
+	chk.call(absf(odometer - 1234.0) < 0.01 and absf(time_of_day - 21.5) < 0.01, "zapis-czas-droga")
+	chk.call(str(carried_item.get("id", "")) == "spoiler", "zapis-niesiona-czesc")
+	carried_item = {}
+	var bad := FileAccess.open("user://caredit_save.json", FileAccess.WRITE)
+	bad.store_string(JSON.stringify({"car_id": "nie_ma", "level": -5, "fuel": 9999, "money": -50, "car_color_name": "tęcza"}))
+	bad.close()
+	load_game()
+	chk.call(car_id == "golfik" and level == 1 and money == 0 and fuel <= float(Logic.CARS["golfik"]["bak"]) and car_color_name == "szary", "zapis-sanityzacja")
+	# Przywróć prawdziwy zapis gracza.
+	if had_save:
+		var rf := FileAccess.open("user://caredit_save.json", FileAccess.WRITE)
+		rf.store_string(save_backup)
+		rf.close()
+	else:
+		DirAccess.remove_absolute("user://caredit_save.json")
+	DirAccess.remove_absolute("user://caredit_save.tmp")
+	var ok := fails.is_empty()
+	print("CarEdit self-test: ", "OK" if ok else "FAIL " + ", ".join(fails),
 		" przeróbek=", Logic.conversions().size(),
 		" części=", Logic.build_parts().size(),
 		" półek=", shop_shelf_items.size(),
