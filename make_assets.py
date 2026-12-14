@@ -165,7 +165,9 @@ if __name__ == "__main__":
     sign("sign_shop.png", "SKLEP AUTO-CZĘŚCI", (16, 92, 52))
     sign("sign_garage.png", "GARAŻ CarEdit", (24, 34, 56), (255, 193, 7))
     sign("sign_police.png", "POLICJA", (18, 52, 140))
-    sign("sign_neighbour.png", "SĄSIAD - praca", (120, 70, 160))
+    sign("sign_bank.png", "BANK", (18, 70, 52), (255, 215, 90))
+    for i, name in enumerate(("Pan Marek", "Pani Zosia", "Pan Tomek", "Pani Ania")):
+        sign(f"name_{i}.png", name, (90, 70, 50))
     sign("sign_wash.png", "MYJNIA", (10, 110, 170))
     icon(); sounds()
     print("assets:", sorted(p.name for p in ASSETS.iterdir()))

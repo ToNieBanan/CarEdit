@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import random
 from dataclasses import dataclass, field, asdict
 from pathlib import Path
 
@@ -44,6 +45,34 @@ def fine_amount(speed_kmh: float) -> int:
     if over <= 30:
         return 400
     return 800
+# ---------------------------------------------------------------- kamera FPP
+VIEW_FPP = "fpp"                    # z pierwszej osoby (domyślna)
+VIEW_THIRD = "trzecia"              # kamera za autem / postacią
+DEFAULT_VIEW = VIEW_FPP
+LOOK_PITCH_LIMIT = 62.0             # rozglądanie myszką w górę/dół (stopnie)
+DRIVER_YAW_LIMIT = 125.0            # kierowca może obejrzeć się na boki/tył
+
+
+def toggle_view(view: str) -> str:
+    """Klawisz V / F5: FPP <-> kamera za autem/postacią."""
+    return VIEW_THIRD if view == VIEW_FPP else VIEW_FPP
+
+
+def clamp_look_pitch(pitch: float) -> float:
+    return max(-LOOK_PITCH_LIMIT, min(LOOK_PITCH_LIMIT, pitch))
+
+
+def clamp_driver_yaw(yaw: float) -> float:
+    """Obrót głowy kierowcy względem przodu auta (nie kręci się w kółko)."""
+    return max(-DRIVER_YAW_LIMIT, min(DRIVER_YAW_LIMIT, yaw))
+
+
+def should_lock_mouse(view: str, menu_open: bool, released: bool = False,
+                      screenshot: bool = False) -> bool:
+    """Myszka złapana tylko w FPP w grze; menu i Esc ją zwalniają."""
+    return view == VIEW_FPP and not menu_open and not released and not screenshot
+
+
 ROADSIDE_HELP_PRICE = 250  # pomoc drogowa, gdy zakopiesz się bez łopaty
 DIG_CLICKS = 4             # ile razy trzeba kopać łopatą, żeby wyjechać
 HAZARDS = {
@@ -292,11 +321,56 @@ class NeighbourVisit:
             self.line = "Już idę!"
         elif nxt == "talking":
             pref = NEIGHBOUR_PREFS[self.neighbour_id]
-            self.line = (f"Cześć! Jestem {pref['name']}. Mam dla ciebie pracę, "
-                         "albo pokaż mi swoje auto!")
+            self.line = f"Cześć! Jestem {pref['name']}. W czym mogę pomóc?"
         elif nxt == "idle":
             self.line = ""
         return nxt
+
+
+# ------------------------------------------------- dialog z sąsiadem
+# Po zapukaniu sąsiad wychodzi i gracz wybiera pytanie z przycisków:
+# kupno auta / praca (TAK albo NIE) / darowizna (mega mała szansa).
+NEIGHBOUR_WORK_CHANCE = 0.65     # szansa, że sąsiad ma dziś pracę
+DONATION_CHANCE = 0.05           # mega mała szansa na darowiznę
+DONATION_MIN, DONATION_MAX = 20, 100
+DONATION_COOLDOWN = 180.0        # s — nie da się spamować pytaniem
+WORK_ANSWER_COOLDOWN = 90.0      # s — ta sama odpowiedź o pracy
+
+
+def ask_neighbour_work(rng: random.Random | None = None) -> bool:
+    """„Czy masz dla mnie pracę?” — sąsiad odpowiada TAK albo NIE."""
+    return (rng or random).random() < NEIGHBOUR_WORK_CHANCE
+
+
+def ask_donation(rng: random.Random | None = None) -> int:
+    """„Czy dasz darowiznę?” — zwykle 0, rzadko (5%) mała kwota 20-100 zł."""
+    r = rng or random
+    if r.random() >= DONATION_CHANCE:
+        return 0
+    return r.randint(DONATION_MIN, DONATION_MAX)
+
+
+# ------------------------------------------------- bank i pożyczka
+# Jak w IRL: umowa, oprocentowanie 10% łącznie, rata co dzień gry,
+# termin 7 dni gry (dzień gry = 3 minuty), odsetki karne po terminie.
+LOAN_AMOUNTS = (1000, 3000, 5000)
+LOAN_INTEREST = 0.10            # 10% łącznie od kwoty
+LOAN_TERM_DAYS = 7
+GAME_DAY_SECONDS = 180.0        # 1 dzień gry = 3 minuty prawdziwego czasu
+LOAN_LATE_DAILY = 0.02          # odsetki karne: +2% długu za dzień spóźnienia
+
+
+def loan_limit(level: int) -> int:
+    """Zdolność kredytowa: limit rośnie z poziomem (1000 zł na poziom)."""
+    return min(5000, 1000 * max(1, level))
+
+
+def loan_offer(amount: int) -> dict:
+    """Warunki umowy: kwota, koszt, rata dzienna, termin."""
+    total = round(amount * (1 + LOAN_INTEREST))
+    return {"amount": amount, "total": total, "cost": total - amount,
+            "installment": -(-total // LOAN_TERM_DAYS),
+            "term_days": LOAN_TERM_DAYS}
 
 
 @dataclass
@@ -331,6 +405,95 @@ class GameState:
     sold_to_neighbours: list = field(default_factory=list)  # indeksy sąsiadów, którzy już kupili
     cars_sold: int = 0
     dirt_resistance: int = 0        # wosk z myjni premium: auto dłużej czyste
+    loan_remaining: int = 0         # ile zostało do spłaty pożyczki (z odsetkami)
+    loan_seconds_left: float = 0.0  # czas do terminu spłaty (sekundy gry)
+    loan_installment: int = 0       # rata dzienna z umowy
+    loan_overdue_days: int = 0      # ile dni po terminie już naliczono
+
+    # ---------------------------------------------------------- bank / pożyczka
+    @property
+    def has_loan(self) -> bool:
+        return self.loan_remaining > 0
+
+    @property
+    def loan_days_left(self) -> int:
+        """Ile dni gry zostało do terminu (0 = termin minął / dziś)."""
+        if not self.has_loan:
+            return 0
+        return max(0, -(-int(self.loan_seconds_left) // int(GAME_DAY_SECONDS)))
+
+    def take_loan(self, amount: int) -> tuple[bool, str]:
+        """Podpisanie umowy: jedna pożyczka naraz, limit od poziomu."""
+        if amount not in LOAN_AMOUNTS:
+            return False, "Bank pożycza tylko 1000, 3000 albo 5000 zł."
+        if self.has_loan:
+            return False, (f"Najpierw spłać obecną pożyczkę "
+                           f"({self.loan_remaining} zł) — bank nie da drugiej.")
+        if amount > loan_limit(self.level):
+            return False, (f"Brak zdolności: na poziomie {self.level} limit to "
+                           f"{loan_limit(self.level)} zł. Zdobądź wyższy poziom!")
+        offer = loan_offer(amount)
+        self.money += amount
+        self.loan_remaining = offer["total"]
+        self.loan_installment = offer["installment"]
+        self.loan_seconds_left = LOAN_TERM_DAYS * GAME_DAY_SECONDS
+        self.loan_overdue_days = 0
+        return True, (f"Umowa podpisana! Bank przelał {amount} zł. Do spłaty "
+                      f"{offer['total']} zł (rata {offer['installment']} zł co "
+                      f"dzień gry, termin {LOAN_TERM_DAYS} dni gry).")
+
+    def repay_loan(self, amount: int | None = None) -> tuple[bool, str]:
+        """Spłata w banku: rata albo całość (amount=None)."""
+        if not self.has_loan:
+            return False, "Nie masz pożyczki do spłaty."
+        pay = self.loan_remaining if amount is None else min(amount, self.loan_remaining)
+        if self.money <= 0:
+            return False, "Nie masz kasy na spłatę — zarób coś najpierw!"
+        pay = min(pay, self.money)
+        self.money -= pay
+        self.loan_remaining -= pay
+        if self.loan_remaining <= 0:
+            self.loan_remaining = 0
+            self.loan_seconds_left = 0.0
+            self.loan_installment = 0
+            self.loan_overdue_days = 0
+            return True, f"Pożyczka spłacona w całości ({pay} zł). Dziękujemy!"
+        return True, (f"Wpłacono {pay} zł. Zostało do spłaty "
+                      f"{self.loan_remaining} zł.")
+
+    def loan_due(self, dt: float) -> list:
+        """Upływ czasu pożyczki. Zwraca komunikaty (rata/termin/kara).
+
+        Po terminie: co dzień gry odsetki karne +2% długu i bank zabiera
+        część kasy z konta na poczet długu."""
+        msgs = []
+        if not self.has_loan or dt <= 0:
+            return msgs
+        before_days = self.loan_days_left
+        self.loan_seconds_left -= dt
+        if self.loan_seconds_left > 0:
+            if self.loan_days_left < before_days:
+                msgs.append(f"Bank: rata pożyczki {self.loan_installment} zł — "
+                            f"zostało {self.loan_remaining} zł, termin za "
+                            f"{self.loan_days_left} dni gry.")
+            return msgs
+        overdue = int(-self.loan_seconds_left // GAME_DAY_SECONDS) + 1
+        while self.loan_overdue_days < overdue and self.has_loan:
+            self.loan_overdue_days += 1
+            penalty = max(10, round(self.loan_remaining * LOAN_LATE_DAILY))
+            self.loan_remaining += penalty
+            seized = min(self.money, max(50, self.money // 10),
+                         self.loan_remaining)
+            self.money -= seized
+            self.loan_remaining -= seized
+            msgs.append(f"Bank: pożyczka po terminie! Odsetki karne +{penalty} zł, "
+                        f"bank zabrał z konta {seized} zł. Do spłaty "
+                        f"{self.loan_remaining} zł — nowej pożyczki nie dostaniesz.")
+            if self.loan_remaining <= 0:
+                self.loan_remaining = 0
+                self.loan_seconds_left = 0.0
+                msgs.append("Bank: dług ściągnięty z konta — pożyczka zamknięta.")
+        return msgs
 
     # ---------------------------------------------------------- pomocnicze
     def missing_tools_for_task(self, task_id: str) -> list:
@@ -1178,10 +1341,50 @@ def run_self_test() -> int:
     assert ok and "Zapłacono gotówką" in msg and s5.dirt_resistance == 2, msg
     ok, msg = s5.car_wash(payment="blik")
     assert not ok and "kartę albo gotówkę" in msg, msg
-    print("CarEdit self-test OK: samouczek, sklep, narzędzia, montaż, praca, "
+    # --- kamera FPP: domyślna, V/F5 przełącza, menu zwalnia myszkę
+    assert DEFAULT_VIEW == VIEW_FPP
+    assert toggle_view(VIEW_FPP) == VIEW_THIRD
+    assert toggle_view(VIEW_THIRD) == VIEW_FPP
+    assert clamp_look_pitch(999) == LOOK_PITCH_LIMIT
+    assert clamp_look_pitch(-999) == -LOOK_PITCH_LIMIT
+    assert clamp_driver_yaw(999) == DRIVER_YAW_LIMIT
+    assert should_lock_mouse(VIEW_FPP, menu_open=False)
+    assert not should_lock_mouse(VIEW_FPP, menu_open=True)       # menu sklepu itd.
+    assert not should_lock_mouse(VIEW_FPP, menu_open=False, released=True)  # Esc
+    assert not should_lock_mouse(VIEW_THIRD, menu_open=False)
+    # --- dialog z sąsiadem: praca TAK/NIE, darowizna mega rzadko (5%)
+    assert ask_neighbour_work(random.Random(1)) is True
+    assert ask_neighbour_work(random.Random(0)) is False
+    assert ask_donation(random.Random(0)) == 0          # zwykle odmawia
+    gift = ask_donation(random.Random(31))              # rzadki traf
+    assert DONATION_MIN <= gift <= DONATION_MAX, gift
+    gifts = [ask_donation(random.Random(i)) for i in range(1000)]
+    assert 0 < sum(1 for g in gifts if g) < 120, "darowizna ma być mega rzadka"
+    # --- bank: pożyczka, umowa, rata, spłata, kara po terminie
+    b = GameState()
+    assert loan_limit(1) == 1000 and loan_limit(3) == 3000 and loan_limit(9) == 5000
+    assert loan_offer(1000) == {"amount": 1000, "total": 1100, "cost": 100,
+                                "installment": 158, "term_days": 7}
+    ok, msg = b.take_loan(3000)
+    assert not ok and "zdolności" in msg, msg          # poziom 1 = limit 1000
+    ok, msg = b.take_loan(1000)
+    assert ok and b.money == 2000 and b.loan_remaining == 1100, msg
+    assert b.loan_days_left == 7
+    ok, msg = b.take_loan(1000)
+    assert not ok and "drugiej" in msg, msg            # jedna pożyczka naraz
+    msgs = b.loan_due(GAME_DAY_SECONDS)                # minął dzień gry
+    assert msgs and "rata" in msgs[0] and b.loan_days_left == 6, msgs
+    ok, msg = b.repay_loan(b.loan_installment)         # spłata raty
+    assert ok and b.loan_remaining == 1100 - 158, msg
+    msgs = b.loan_due(8 * GAME_DAY_SECONDS)            # po terminie
+    assert any("po terminie" in m for m in msgs), msgs
+    assert b.loan_overdue_days >= 1
+    ok, msg = b.repay_loan()                           # spłata całości
+    assert ok and not b.has_loan, msg
+    print("CarEdit self-test OK: kamera FPP (V/F5), samouczek, sklep, narzędzia, montaż, praca, "
           "sprzedaż części i auta sąsiadowi, myjnia z płatnością kartą, "
           "lakierowanie, śnieg/błoto i łopaty, policja i mandaty, "
-          "sąsiedzi i pukanie do drzwi, "
+          "sąsiedzi: pukanie, dialog (auto/praca/darowizna), bank i pożyczka, "
           f"ulepszenia i auto, zapis. Kasa={s.money} zł, poziom={s.level}, "
           f"narzędzi={len(s.tools)}, mandatów={s.tickets}, "
           f"prac u sąsiadów={s.neighbour_jobs_done}")

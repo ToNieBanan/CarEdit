@@ -34,11 +34,15 @@ from ursina import (AmbientLight, Audio, Button, DirectionalLight, Entity, Mesh,
                     held_keys, invoke, mouse, scene, time, window)
 
 from game_logic import (BASIC_TOOLS, CAR_COLORS, CAR_WASH_PREMIUM_PRICE,
-                        CAR_WASH_PRICE, CARS, HAZARDS, NEIGHBOUR_JOBS,
-                        NEIGHBOUR_PREFS, NON_INSTALL_TOOLS, REPAINT_PRICE,
-                        SPEED_LIMIT_KMH, TASKS, TOOLS, UPGRADES,
+                        CAR_WASH_PRICE, CARS, DEFAULT_VIEW, DONATION_COOLDOWN,
+                        HAZARDS, LOAN_AMOUNTS, NEIGHBOUR_JOBS, NEIGHBOUR_PREFS,
+                        NON_INSTALL_TOOLS, REPAINT_PRICE, SPEED_LIMIT_KMH,
+                        TASKS, TOOLS, UPGRADES, VIEW_FPP, VIEW_THIRD,
                         WORKBENCH_PRICE, WORKBENCH_PRO_PRICE,
-                        GameState, NeighbourVisit, load_game, save_game)
+                        WORK_ANSWER_COOLDOWN, GameState, NeighbourVisit,
+                        ask_donation, ask_neighbour_work, clamp_driver_yaw,
+                        clamp_look_pitch, load_game, loan_limit, loan_offer,
+                        save_game, should_lock_mouse, toggle_view)
 
 VERSION = "1.0"
 BASE = Path(getattr(sys, "_MEIPASS", Path(__file__).parent))
@@ -98,6 +102,7 @@ AmbientLight(color=color.rgb32(95, 105, 125))
 GARAGE = Vec3(-50, 0, -16)
 SHOP = Vec3(55, 0, -10)
 CAR_WASH = Vec3(18, 0, -19)   # myjnia samochodowa
+BANK = Vec3(-26, 0, -19)      # bank: pożyczki (wejście pieszo, F+E)
 CHECKPOINTS = [Vec3(-28, 0, 0), Vec3(-2, 0, 2), Vec3(24, 0, -2),
                Vec3(48, 0, 2), Vec3(68, 0, 0)]
 colliders = []  # (x, z, half_w, half_d)
@@ -138,31 +143,38 @@ def make_person(shirt, pants, hair, skin=color.rgb32(242, 198, 160)):
     """Prosta postać 3D z ruchomymi rękami i nogami (chodzenie, machanie,
     pukanie, praca narzędziami). Przód postaci = +Z."""
     root = Entity()
-    parts = {"root": root}
+    parts = {"root": root, "body_parts": []}   # body_parts chowamy w FPP
     for side, dx in (("l", -0.17), ("r", 0.17)):       # nogi
         pivot = Entity(parent=root, position=(dx, 0.88, 0))
         box((0, -0.38, 0), (0.26, 0.76, 0.3), col=pants, parent=pivot)
         box((0, -0.82, 0.07), (0.28, 0.14, 0.44), col=color.rgb32(30, 30, 34),
             parent=pivot)                              # but
         parts[f"leg_{side}"] = pivot
-    box((0, 1.22, 0), (0.66, 0.78, 0.4), col=shirt, parent=root)   # tułów
-    box((0, 1.02, 0.21), (0.5, 0.14, 0.03), col=color.rgb32(255, 193, 7),
-        parent=root)                                   # pasek/odblask
-    for side, dx in (("l", -0.44), ("r", 0.44)):       # ręce
+        parts["body_parts"].append(pivot)
+    parts["body_parts"].append(
+        box((0, 1.22, 0), (0.66, 0.78, 0.4), col=shirt, parent=root))   # tułów
+    parts["body_parts"].append(
+        box((0, 1.02, 0.21), (0.5, 0.14, 0.03), col=color.rgb32(255, 193, 7),
+            parent=root))                              # pasek/odblask
+    for side, dx in (("l", -0.44), ("r", 0.44)):       # ręce (widoczne w FPP)
         pivot = Entity(parent=root, position=(dx, 1.52, 0))
         box((0, -0.32, 0), (0.22, 0.64, 0.24), col=shirt, parent=pivot)
         Entity(parent=pivot, model="sphere", position=(0, -0.72, 0), scale=0.24,
                color=skin)                             # dłoń
         parts[f"arm_{side}"] = pivot
-    Entity(parent=root, model="sphere", position=(0, 1.92, 0), scale=0.56,
-           color=skin)                                 # głowa
-    Entity(parent=root, model="sphere", position=(0, 2.06, -0.05),
-           scale=(0.58, 0.4, 0.58), color=hair)        # włosy/czapka
+    parts["body_parts"].append(
+        Entity(parent=root, model="sphere", position=(0, 1.92, 0), scale=0.56,
+               color=skin))                            # głowa
+    parts["body_parts"].append(
+        Entity(parent=root, model="sphere", position=(0, 2.06, -0.05),
+               scale=(0.58, 0.4, 0.58), color=hair))   # włosy/czapka
     for dx in (-0.11, 0.11):                           # oczy
-        Entity(parent=root, model="sphere", position=(dx, 1.94, 0.26), scale=0.07,
-               color=color.black)
-    box((0, 1.8, 0.27), (0.18, 0.05, 0.03), col=color.rgb32(160, 80, 70),
-        parent=root)                                   # usta
+        parts["body_parts"].append(
+            Entity(parent=root, model="sphere", position=(dx, 1.94, 0.26),
+                   scale=0.07, color=color.black))
+    parts["body_parts"].append(
+        box((0, 1.8, 0.27), (0.18, 0.05, 0.03), col=color.rgb32(160, 80, 70),
+            parent=root))                              # usta
     return parts
 
 
@@ -380,6 +392,45 @@ def build_car_wash():
                          "pos": Vec3(mx, 0, mz)})
 
 
+bank_clerk = {}   # pracownik banku za okienkiem + chmurka
+
+
+def build_bank():
+    """Bank: budynek z szyldem BANK, wejście pieszo, okienko z pracownikiem
+    i chmurką. Tu bierzesz i spłacasz pożyczkę (F wysiądź, E okienko)."""
+    bx, bz = BANK.x, BANK.z
+    plane((bx, 0.04, bz + 7), (12, 8), texture=asset("concrete.png"),
+          texture_scale=(2, 2))                       # chodnik/parking
+    box((bx, 3.4, bz - 2), (14, 6.8, 6), texture=asset("facade.png"),
+        texture_scale=(3, 1.4), collide=True)         # główna bryła
+    box((bx, 7.1, bz - 2), (15, 0.6, 7), col=color.rgb32(18, 70, 52))
+    plane((bx, 5.15, bz + 5.65), (9, 1.7), texture=asset("sign_bank.png"),
+          rotation=(0, 180, 0))
+    # przedsionek z okienkiem: ściany boczne, daszek, lada i szyba
+    for dx in (-4.2, 4.2):
+        box((bx + dx, 2.2, bz + 3.2), (0.4, 4.4, 4.4),
+            col=color.rgb32(225, 232, 238), collide=True)
+    box((bx, 4.6, bz + 3.2), (9.2, 0.4, 4.8), col=color.rgb32(18, 70, 52))
+    box((bx, 0.57, bz + 2.6), (6.4, 1.15, 0.5), col=color.rgb32(96, 70, 44),
+        collide=True)                                 # lada okienka
+    plane((bx, 2.2, bz + 2.6), (6.4, 1.9), col=color.rgb32(170, 220, 245),
+          alpha=0.30, rotation=(0, 0, 0))             # szyba
+    box((bx, 1.2, bz + 2.6), (6.6, 0.14, 0.6), col=color.rgb32(60, 44, 28))
+    # pracownik banku za okienkiem (garnitur) + chmurka nad głową
+    clerk = make_person(color.rgb32(34, 40, 64), color.rgb32(30, 32, 40),
+                        color.rgb32(40, 30, 20))
+    clerk["root"].position = Vec3(bx, 0.75, bz + 1.6)
+    clerk["root"].rotation_y = 0
+    bubble = make_bubble()
+    bubble["root"].position = Vec3(bx, 3.9, bz + 1.6)
+    set_bubble(bubble, "Dzień dobry! Pożyczka czy spłata?")
+    bank_clerk.update({"person": clerk, "bubble": bubble,
+                       "pos": Vec3(bx, 0, bz + 4.6)})
+    # marker wejścia
+    Entity(model=CYLINDER, position=(bx, 0.1, bz + 6.2), scale=(4.6, 0.16, 4.6),
+           color=color.rgba32(60, 220, 140, 130))
+
+
 def build_hazards():
     """Widoczne zaspy głębokiego śniegu i plamy błota — można się w nich zakopać."""
     for kind, x, z, rx, rz in HAZARD_ZONES:
@@ -450,8 +501,14 @@ def build_neighbours():
         for dx in (1.8, -3.4):
             box((x + dx, 2.9, z + front * 3.56), (1.7, 1.5, 0.12),
                 col=color.rgb32(150, 205, 240))  # okna
-        box((x, 3.95, z + front * 3.62), (6.4, 1.15, 0.12),
-            texture=asset("sign_neighbour.png"))
+        # normalny dom, bez szyldu: tylko skrzynka z nazwiskiem przy drzwiach
+        box((x - 3.1, 1.05, z + front * 4.3), (0.55, 0.4, 0.8),
+            col=color.rgb32(60, 90, 60))
+        box((x - 3.1, 0.45, z + front * 4.3), (0.12, 0.9, 0.12),
+            col=color.dark_gray)
+        plane((x - 3.1, 1.32, z + front * 4.72), (1.5, 0.42),
+              texture=asset(f"name_{i}.png"),
+              rotation=(0, 180 if front > 0 else 0, 0))
         # sąsiad czeka w domu — wychodzi dopiero po zapukaniu do drzwi
         shirt, pants, hair = NEIGHBOUR_LOOKS[i % 4]
         person = make_person(shirt, pants, hair)
@@ -483,9 +540,35 @@ class Car:
         paint_e((0, 0.62, 0), (1.92, 0.62, 4.7))                       # nadwozie
         paint_e((0, 0.92, 1.85), (1.86, 0.34, 1.15), (10, 0, 0))       # maska
         paint_e((0, 0.98, -2.05), (1.86, 0.4, 0.8), (-8, 0, 0))        # tył
-        box((0, 1.18, -0.25), (1.72, 0.62, 2.35), col=color.rgb32(22, 34, 48),
-            parent=self.body)                                          # szyby/kabina
-        paint_e((0, 1.52, -0.3), (1.6, 0.12, 1.9))                     # dach
+        self.cabin = box((0, 1.18, -0.25), (1.72, 0.62, 2.35),
+                         col=color.rgb32(22, 34, 48), parent=self.body)  # szyby/kabina
+        self.roof = paint_e((0, 1.52, -0.3), (1.6, 0.12, 1.9))         # dach
+        # kokpit do widoku FPP z fotela kierowcy (deska, kierownica, ekran)
+        self.cockpit = Entity(parent=self.body, enabled=False)
+        box((0, 0.84, 1.04), (1.74, 0.30, 0.34), col=color.rgb32(32, 34, 42),
+            parent=self.cockpit)                                       # deska rozdzielcza
+        box((0, 1.0, 1.0), (1.74, 0.07, 0.42), col=color.rgb32(48, 52, 64),
+            parent=self.cockpit, rotation=(-14, 0, 0))
+        box((0.18, 1.10, 0.92), (0.42, 0.25, 0.05), col=color.rgb32(16, 60, 90),
+            parent=self.cockpit, rotation=(-12, 0, 0))                # ekran środkowy
+        box((0.18, 1.10, 0.89), (0.35, 0.18, 0.02), col=color.rgb32(70, 190, 235),
+            parent=self.cockpit, rotation=(-12, 0, 0))
+        for dx in (-0.72, 0.72):                                       # nawiewy
+            box((dx, 0.95, 0.84), (0.3, 0.1, 0.04), col=color.rgb32(18, 20, 26),
+                parent=self.cockpit)
+        self.steering = Entity(parent=self.cockpit, position=(-0.44, 1.18, 0.92),
+                               rotation=(-18, 0, 0))
+        for k in range(14):                                            # obręcz kierownicy
+            a = 2 * math.pi * k / 14
+            box((0.13 * math.cos(a), 0.13 * math.sin(a), 0), (0.075, 0.04, 0.04),
+                col=color.rgb32(24, 25, 30), parent=self.steering,
+                rotation=(0, 0, math.degrees(a) + 90))
+        box((0, 0, 0.02), (0.25, 0.06, 0.05), col=color.rgb32(24, 25, 30),
+            parent=self.steering)                                      # ramiona
+        box((0, -0.09, 0.02), (0.07, 0.22, 0.05), col=color.rgb32(24, 25, 30),
+            parent=self.steering)
+        Entity(parent=self.steering, model="sphere", position=(0, 0, 0.05),
+               scale=0.09, color=color.rgb32(245, 200, 40))            # środek
         box((0, 0.42, 2.38), (1.8, 0.34, 0.14), col=color.rgb32(30, 32, 38), parent=self.body)
         box((0, 0.42, -2.38), (1.8, 0.34, 0.14), col=color.rgb32(30, 32, 38), parent=self.body)
         for dx in (-0.62, 0.62):                                       # reflektory
@@ -548,6 +631,13 @@ class Car:
     def open_driver_door(self, open_it=True):
         self.door_target = -68 if open_it else 0.0
 
+    def set_cockpit_view(self, fpp_driver):
+        """FPP z fotela kierowcy: widać deskę i kierownicę, a pełna kabina
+        z szybami znika, żeby nie zasłaniała widoku przez przednią szybę."""
+        self.cockpit.enabled = bool(fpp_driver)
+        self.cabin.enabled = not fpp_driver
+        self.roof.enabled = not fpp_driver
+
     @property
     def position(self):
         return self.root.position
@@ -591,6 +681,7 @@ build_shop()
 build_car_wash()
 build_hazards()
 build_neighbours()
+build_bank()
 car = Car(Vec3(GARAGE.x, 0, GARAGE.z + 1))
 car.show_part(state.installed_part)
 workbench.enabled = state.workbench_placed
@@ -757,10 +848,13 @@ def ui_text(txt, pos, scale=1.0, col=color.white, origin=(-0.5, 0.5), wrap=0):
 hud_money = ui_text("", (-0.86, 0.47), 1.25, color.yellow)
 hud_objective = ui_text("", (-0.86, 0.415), 0.95, color.white, wrap=62)
 hud_controls = ui_text(
-    "WASD: jazda/chodzenie • F: wysiądź/wsiądź (myjnia, sąsiedzi) • "
-    "E: sklep/garaż/montaż/zapukaj do drzwi/automat myjni • "
-    "J: dostawa • H: pomoc drogowa • C: auto (garaż) • R: garaż • Esc: wyjście",
+    "Myszka: rozglądanie FPP • WASD: jazda/chodzenie • V/F5: widok • "
+    "F: wysiądź/wsiądź • E: sklep/montaż/zapukaj/automat/bank • "
+    "J: dostawa • H: pomoc • C: auto • R: garaż • Esc: myszka/wyjście",
     (-0.86, -0.47), 0.72, color.rgb32(230, 238, 248))
+hud_view = ui_text("", (0.58, -0.30), 0.95, color.rgb32(160, 230, 255))
+crosshair = Entity(parent=camera.ui, model="quad", scale=(0.008, 0.008),
+                   color=color.white, rotation_z=45, enabled=False)
 hud_message = ui_text("", (-0.86, -0.34), 1.0, color.rgb32(255, 236, 160), wrap=70)
 hud_arrow = Text(text="", parent=camera.ui, position=(0, 0.34), scale=2.6,
                  color=color.yellow, origin=(0, 0))
@@ -790,6 +884,7 @@ dot_car, dot_shop, dot_garage, dot_target = (map_dot(color.red, 0.018),
                                              map_dot(color.orange, 0.018))
 dot_police = map_dot(color.rgb32(60, 120, 255), 0.018)
 dot_wash = map_dot(color.cyan, 0.018)
+dot_bank = map_dot(color.rgb32(60, 220, 140), 0.018)
 dot_neighbours = [map_dot(color.rgb32(200, 120, 255)) for _ in NEIGHBOURS]
 
 
@@ -800,6 +895,13 @@ def to_map(p):
 
 
 message_timer = 0.0
+# kamera: domyślnie FPP (z pierwszej osoby), V/F5 przełącza na widok zza auta
+view_mode = DEFAULT_VIEW
+look_yaw = 0.0        # obrót głowy kierowcy względem przodu auta (stopnie)
+look_pitch = 0.0      # rozglądanie w górę/dół (stopnie, + = w górę)
+mouse_released = False  # Esc zwalnia myszkę, kliknięcie łapie ją z powrotem
+snap_camera = True      # po przełączeniu widoku kamera od razu jest na miejscu
+current_steer = 0.0   # skręt kierownicy w kokpicie FPP
 selected_tool = None
 shop_open = False
 install_open = False
@@ -824,12 +926,18 @@ def persist():
 
 def refresh_hud():
     debt = f"   DŁUG: {state.fine_debt} zł (zapłać w sklepie)" if state.fine_debt else ""
+    if state.has_loan:
+        debt += (f"   POŻYCZKA: {state.loan_remaining} zł do spłaty, "
+                 f"termin za {state.loan_days_left} dni gry")
     clean = "BRUDNE (myjnia!)" if state.car_dirty else "czyste"
     hud_money.text = (f"Kasa: {state.money} zł   Poziom {state.level} "
                       f"(XP {state.xp}/{state.level * 100})   "
                       f"Auto: {CARS[state.current_car]['name']} "
                       f"{CAR_COLORS[state.car_color]['name']}, {clean}{debt}")
     hud_objective.text = "\n".join(textwrap.wrap("Cel: " + state.objective_text(), 76))
+    hud_view.text = ("Widok: FPP (pierwsza osoba)\nV/F5 — widok zza auta"
+                     if view_mode == VIEW_FPP else
+                     "Widok: zza auta/postaci\nV/F5 — widok FPP")
     workbench.enabled = state.workbench_placed
     car.show_part(state.installed_part)
     car.set_model(state.current_car, state.car_color, state.car_dirty)
@@ -844,7 +952,7 @@ def refresh_task_buttons():
         b.enabled = False
     task_buttons.clear()
     show = (not state.current_task and state.workbench_placed
-            and not shop_open and not install_open and neighbour_open is None and not wash_open)
+            and not shop_open and not install_open and neighbour_open is None and not wash_open and not bank_open)
     if not show:
         return
     y = 0.16
@@ -870,6 +978,75 @@ def choose_task(tid):
     if ok:
         persist()
     refresh_hud(); refresh_task_buttons()
+
+
+# ------------------------------------------------- kamera FPP / myszka
+def any_menu_open():
+    """Menu z przyciskami: myszka musi być wolna do klikania."""
+    return bool(shop_open or install_open or neighbour_open is not None
+                or wash_open or bank_open or task_buttons)
+
+
+def update_mouse_lock():
+    """W FPP myszka jest złapana i ukryta (rozglądanie), a w menu sklepu,
+    sąsiada, automatu i montażu zwolniona do klikania przycisków."""
+    want = should_lock_mouse(view_mode, any_menu_open(), mouse_released,
+                             screenshot=bool(SCREENSHOT))
+    if bool(mouse.locked) != want:
+        mouse.locked = want
+    mouse.visible = not want
+    crosshair.enabled = want
+
+
+def set_view_mode(mode):
+    global view_mode, look_yaw, look_pitch, mouse_released, snap_camera
+    view_mode = mode
+    look_yaw = 0.0
+    look_pitch = 0.0
+    mouse_released = False
+    snap_camera = True
+    refresh_hud()
+    update_mouse_lock()
+
+
+def toggle_camera_view():
+    set_view_mode(toggle_view(view_mode))
+    show_message("Widok FPP — z pierwszej osoby. Rozglądasz się myszką, "
+                 "V/F5 zmienia widok." if view_mode == VIEW_FPP else
+                 "Widok zza auta/postaci. V/F5 wraca do FPP.", 4)
+
+
+def update_look(dt):
+    """Rozglądanie myszką w FPP: pieszo obraca postać, w aucie głowę kierowcy."""
+    global look_yaw, look_pitch, player_heading
+    if view_mode != VIEW_FPP or not mouse.locked or SCREENSHOT:
+        return
+    sensitivity = 42.0
+    dx = mouse.velocity.x * sensitivity
+    dy = mouse.velocity.y * sensitivity
+    look_pitch = clamp_look_pitch(look_pitch + dy)
+    if on_foot:
+        if not action_anim and neighbour_open is None and not wash_open and not bank_open:
+            player_heading += dx
+            player["root"].rotation_y = player_heading
+    else:
+        look_yaw = clamp_driver_yaw(look_yaw + dx)
+
+
+def apply_fpp_visibility():
+    """W FPP pieszo nie widać własnego ciała (tylko ręce z narzędziem),
+    a w aucie widać kokpit z kierownicą zamiast pełnej kabiny."""
+    fpp = view_mode == VIEW_FPP
+    for part in player["body_parts"]:
+        part.enabled = not (fpp and on_foot)
+    # ręce w FPP bliżej środka i niżej, żeby narzędzie było widać przed kamerą
+    arm_x, arm_y = (0.33, 1.40) if fpp and on_foot else (0.44, 1.52)
+    player["arm_l"].position = (-arm_x, arm_y, 0.06 if fpp and on_foot else 0)
+    player["arm_r"].position = (arm_x, arm_y, 0.06 if fpp and on_foot else 0)
+    arm_scale = 0.72 if fpp and on_foot else 1.0
+    player["arm_l"].scale = arm_scale
+    player["arm_r"].scale = arm_scale
+    car.set_cockpit_view(fpp and not on_foot)
 
 
 
@@ -1392,6 +1569,8 @@ neighbour_buttons = []
 neighbour_open = None        # indeks domu sąsiada z otwartym menu
 active_neighbour_job = None  # {"job": id, "house": i, "clicks": n, "stage": str}
 neighbour_cooldown = {}      # indeks domu -> sekundy do następnej pracy
+donation_cooldown = {}       # indeks domu -> sekundy do kolejnego pytania o darowiznę
+work_answer = {}             # indeks domu -> (czy ma pracę, sekundy ważności odpowiedzi)
 visit = None                 # NeighbourVisit: pukanie/drzwi/rozmowa/oględziny
 visit_house = None
 visit_after_knock = "menu"   # menu / finish_job
@@ -1426,63 +1605,111 @@ def close_neighbour(send_home=True):
     refresh_task_buttons()
 
 
-def open_neighbour(i):
+def open_neighbour(i, mode="dialog"):
+    """Dialog z sąsiadem po zapukaniu: trzy pytania do wyboru.
+    mode="dialog": pytania; mode="praca": oferta pracy po odpowiedzi TAK."""
     global neighbour_open
-    close_shop(); close_install()
+    close_shop(); close_install(); close_bank()
     neighbour_open = i
     refresh_task_buttons()
     for b in neighbour_buttons:
         b.enabled = False
     neighbour_buttons.clear()
-    job_id = offered_job(i)
-    job = NEIGHBOUR_JOBS[job_id]
-    missing = state.neighbour_job_missing_tools(job_id)
-    need = ""
-    if job["tools"]:
-        need = " Potrzeba: " + ", ".join(TOOLS[t]["name"] for t in job["tools"]) + "."
     pref = NEIGHBOUR_PREFS[i]
-    title = Button(text=f"{pref['name'].upper()}: {job['name']}  (+{job['pay']} zł)",
-                   scale=(0.56, 0.06), position=(0, 0.36),
-                   color=color.rgb32(96, 52, 140), text_color=color.white)
-    neighbour_buttons.append(title)
-    desc = Button(text="\n".join(textwrap.wrap(job["desc"] + need, 46)),
-                  scale=(0.56, 0.07), position=(0, 0.29),
-                  color=color.dark_gray, text_color=color.white)
-    neighbour_buttons.append(desc)
-    pref_btn = Button(text="\n".join(textwrap.wrap(
-                          state.neighbour_preferences_text(i), 46)),
-                      scale=(0.56, 0.06), position=(0, 0.225),
-                      color=color.rgb32(52, 44, 72), text_color=color.yellow)
-    neighbour_buttons.append(pref_btn)
-    if neighbour_cooldown.get(i, 0) > 0:
-        label = f"Sąsiad odpoczywa — wróć za {int(neighbour_cooldown[i])} s"
-        action = None
-    elif missing:
-        label = "Brakuje narzędzi — kup w sklepie: " + ", ".join(
-            TOOLS[t]["name"] for t in missing)
-        action = None
-    else:
-        label = f"Zrób pracę (+{job['pay']} zł)"
-        action = lambda: accept_neighbour_job(i, job_id)
-    b = Button(text=label, scale=(0.56, 0.06), position=(0, 0.155),
-               color=color.rgb32(38, 110, 60) if action else color.rgb32(80, 80, 88),
-               text_color=color.white, on_click=action)
-    neighbour_buttons.append(b)
+
+    def btn(text, y, col, action=None, h=0.06):
+        b = Button(text=text, scale=(0.56, h), position=(0, y), color=col,
+                   text_color=color.white,
+                   on_click=action if action else (lambda: None))
+        neighbour_buttons.append(b)
+        return b
+
+    if mode == "praca":
+        job_id = offered_job(i)
+        job = NEIGHBOUR_JOBS[job_id]
+        missing = state.neighbour_job_missing_tools(job_id)
+        need = ""
+        if job["tools"]:
+            need = " Potrzeba: " + ", ".join(TOOLS[t]["name"] for t in job["tools"]) + "."
+        btn(f"{pref['name'].upper()}: {job['name']}  (+{job['pay']} zł)",
+            0.36, color.rgb32(96, 52, 140))
+        btn("\n".join(textwrap.wrap(job["desc"] + need, 46)), 0.29,
+            color.dark_gray, h=0.07)
+        if missing:
+            btn("Brakuje narzędzi — kup w sklepie: " + ", ".join(
+                TOOLS[t]["name"] for t in missing), 0.205,
+                color.rgb32(80, 80, 88))
+        else:
+            btn(f"Zrób pracę (+{job['pay']} zł)", 0.205,
+                color.rgb32(38, 110, 60),
+                lambda: accept_neighbour_job(i, job_id))
+        btn("Wróć do rozmowy", 0.13, color.rgb32(60, 60, 72),
+            lambda: open_neighbour(i))
+        return
+
+    # --- dialog: trzy pytania jak w prawdziwym życiu
+    btn(f"Rozmowa: {pref['name']}", 0.36, color.rgb32(96, 52, 140))
+    btn("Wybierz, o co chcesz zapytać sąsiada:", 0.30, color.dark_gray, h=0.05)
     if i in state.sold_to_neighbours:
-        sell_label = f"{pref['name']} już kupił od ciebie auto"
-        sell_action = None
+        btn("Czy chcesz kupić ode mnie auto? (już kupił)", 0.225,
+            color.rgb32(80, 80, 88))
     else:
-        sell_label = (f"Pokaż auto / Sprzedaj auto sąsiadowi "
-                      f"(cena ok. {state.car_value(i)} zł)")
-        sell_action = lambda: show_car_to_neighbour(i)
-    bs = Button(text=sell_label, scale=(0.56, 0.06), position=(0, 0.09),
-                color=color.rgb32(170, 110, 20) if sell_action else color.rgb32(80, 80, 88),
-                text_color=color.white, on_click=sell_action)
-    neighbour_buttons.append(bs)
-    b2 = Button(text="Zamknij (E)", scale=(0.56, 0.05), position=(0, 0.025),
-                color=color.rgb32(60, 60, 72), text_color=color.white,
-                on_click=close_neighbour)
-    neighbour_buttons.append(b2)
+        btn("Czy chcesz kupić ode mnie auto?", 0.225, color.rgb32(170, 110, 20),
+            lambda: show_car_to_neighbour(i))
+    btn("Czy masz dla mnie pracę?", 0.155, color.rgb32(38, 110, 60),
+        lambda: ask_work(i))
+    cd = donation_cooldown.get(i, 0)
+    if cd > 0:
+        btn(f"Czy dasz darowiznę? (nie pytaj znowu, {int(cd)} s)", 0.085,
+            color.rgb32(80, 80, 88))
+    else:
+        btn("Czy dasz darowiznę?", 0.085, color.rgb32(52, 100, 170),
+            lambda: ask_donation_dialog(i))
+    btn("Zamknij (E)", 0.02, color.rgb32(60, 60, 72), close_neighbour, h=0.05)
+
+
+def ask_work(i):
+    """„Czy masz dla mnie pracę?” — sąsiad odpowiada TAK albo NIE w chmurce."""
+    pref = NEIGHBOUR_PREFS[i]
+    if neighbour_cooldown.get(i, 0) > 0:
+        has = False
+    elif i in work_answer and work_answer[i][1] > 0:
+        has = work_answer[i][0]          # ta sama odpowiedź, bez spamowania
+    else:
+        has = ask_neighbour_work()
+        work_answer[i] = (has, WORK_ANSWER_COOLDOWN)
+    if has:
+        job = NEIGHBOUR_JOBS[offered_job(i)]
+        if visit:
+            visit.say(f"Tak! Mam pracę: {job['name']} za {job['pay']} zł. "
+                      "Bierzesz ją?")
+        open_neighbour(i, mode="praca")
+    else:
+        if visit:
+            visit.say("Dziś nie mam pracy, przyjdź później.")
+        show_message(f"{pref['name']}: dziś nie ma pracy. "
+                     "Zapytaj innego sąsiada albo wróć później.", 5)
+        open_neighbour(i)
+
+
+def ask_donation_dialog(i):
+    """„Czy dasz darowiznę?” — mega mała szansa (5%), cooldown na spam."""
+    if donation_cooldown.get(i, 0) > 0:
+        return
+    donation_cooldown[i] = DONATION_COOLDOWN
+    amount = ask_donation()
+    if amount:
+        state.money += amount
+        if visit:
+            visit.say(f"No dobrze... masz {amount} zł. Tylko nikomu nie mów!")
+        show_message(f"Sąsiad dał ci darowiznę {amount} zł! (mega rzadkie)", 6)
+        persist()
+    else:
+        if visit:
+            visit.say("Nie dam, sam ledwo wiążę koniec z końcem.")
+        show_message("Sąsiad odmówił darowizny. Zarób na pracy albo zadaniu!", 5)
+    refresh_hud()
+    open_neighbour(i)
 
 
 def accept_neighbour_job(i, job_id):
@@ -1713,15 +1940,19 @@ def update_visit(dt, t_now):
             person["root"].rotation_y = math.degrees(math.atan2(d2.x, d2.z))
     animate_person(person, t_now, walking=walking,
                    wave=t_now < actor["wave_until"])
-    # chmurka nad głową sąsiada (billboard do kamery)
+    # chmurka nad głową sąsiada (billboard do kamery, mniejsza z bliska w FPP)
     if person["root"].enabled:
         bubble["root"].position = person["root"].position + Vec3(0, 3.15, 0)
         bubble["root"].look_at(camera.position)
+        dist = (camera.position - bubble["root"].position).length()
+        bubble["root"].scale = max(0.42, min(1.0, dist / 10))
         set_bubble(bubble, visit.line)
     elif visit.stage == "knocking":
         door = neighbour_door_pos(i)
         bubble["root"].position = Vec3(door.x, 3.4, door.z + neighbour_front(i) * 0.6)
         bubble["root"].look_at(camera.position)
+        dist = (camera.position - bubble["root"].position).length()
+        bubble["root"].scale = max(0.42, min(1.0, dist / 10))
         set_bubble(bubble, visit.line)
 
 
@@ -1755,6 +1986,8 @@ def open_wash():
     close_shop(); close_install(); close_neighbour()
     wash_open = True
     wash_program = None
+    if on_foot:
+        face_player_towards(wash_machine["pos"])  # FPP: patrzysz na automat
     refresh_task_buttons()
     rebuild_wash()
 
@@ -1867,6 +2100,128 @@ def run_car_wash(premium, payment):
                  3.2, finish)
 
 
+# ------------------------------------------------------------------ bank
+bank_buttons = []
+bank_open = False
+bank_contract = None   # kwota pożyczki w umowie do podpisania
+
+
+def bank_say(line):
+    if bank_clerk:
+        set_bubble(bank_clerk["bubble"], line)
+
+
+def close_bank():
+    global bank_open, bank_contract
+    bank_open = False
+    bank_contract = None
+    for b in bank_buttons:
+        b.enabled = False
+    bank_buttons.clear()
+    refresh_task_buttons()
+
+
+def open_bank(contract=None):
+    """Okienko banku: wybór kwoty pożyczki, umowa do podpisania, spłata."""
+    global bank_open, bank_contract
+    close_shop(); close_install(); close_neighbour(send_home=False); close_wash()
+    bank_open = True
+    bank_contract = contract
+    refresh_task_buttons()
+    for b in bank_buttons:
+        b.enabled = False
+    bank_buttons.clear()
+
+    def btn(text, y, col, action=None, h=0.06):
+        b = Button(text=text, scale=(0.58, h), position=(0, y), color=col,
+                   text_color=color.white,
+                   on_click=action if action else (lambda: None))
+        bank_buttons.append(b)
+        return b
+
+    if contract is not None:
+        offer = loan_offer(contract)
+        btn("UMOWA POŻYCZKI — przeczytaj przed podpisaniem", 0.38,
+            color.rgb32(18, 70, 52))
+        terms = (f"Kwota pożyczki: {offer['amount']} zł\n"
+                 f"Oprocentowanie: 10% łącznie (koszt {offer['cost']} zł)\n"
+                 f"Do spłaty razem: {offer['total']} zł\n"
+                 f"Rata: {offer['installment']} zł co dzień gry "
+                 f"(dzień gry = 3 minuty)\n"
+                 f"Termin spłaty: {offer['term_days']} dni gry\n"
+                 "Po terminie odsetki karne +2% dziennie, a bank zabiera "
+                 "część kasy z konta.")
+        btn(terms, 0.24, color.dark_gray, h=0.20)
+        btn("Podpisz umowę", 0.09, color.rgb32(38, 110, 60),
+            lambda: sign_loan(contract))
+        btn("Nie, rezygnuję", 0.02, color.rgb32(140, 50, 50),
+            lambda: open_bank())
+        bank_say("Oto umowa. Podpisujesz?")
+        return
+
+    btn("BANK — okienko pożyczek", 0.38, color.rgb32(18, 70, 52))
+    if state.has_loan:
+        overdue = " PO TERMINIE!" if state.loan_seconds_left <= 0 else ""
+        btn(f"Twoja pożyczka: do spłaty {state.loan_remaining} zł, "
+            f"rata {state.loan_installment} zł/dzień, "
+            f"termin za {state.loan_days_left} dni gry{overdue}",
+            0.315, color.dark_gray, h=0.07)
+        btn(f"Spłać ratę ({state.loan_installment} zł)", 0.235,
+            color.rgb32(38, 110, 60),
+            lambda: repay_bank(state.loan_installment))
+        btn(f"Spłać całość ({state.loan_remaining} zł)", 0.165,
+            color.rgb32(52, 100, 170), lambda: repay_bank(None))
+        btn("Nowa pożyczka: najpierw spłać obecną", 0.095,
+            color.rgb32(80, 80, 88))
+    else:
+        btn(f"Zdolność kredytowa (poziom {state.level}): "
+            f"limit {loan_limit(state.level)} zł. Wybierz kwotę:",
+            0.315, color.dark_gray, h=0.07)
+        y = 0.235
+        for amount in LOAN_AMOUNTS:
+            offer = loan_offer(amount)
+            if amount <= loan_limit(state.level):
+                btn(f"Pożycz {amount} zł (do spłaty {offer['total']} zł, "
+                    f"rata {offer['installment']} zł/dzień)", y,
+                    color.rgb32(38, 110, 60),
+                    lambda a=amount: open_bank(contract=a))
+            else:
+                btn(f"Pożycz {amount} zł — za mały poziom "
+                    f"(limit {loan_limit(state.level)} zł)", y,
+                    color.rgb32(80, 80, 88))
+            y -= 0.07
+    btn("Zamknij (E)", 0.02, color.rgb32(60, 60, 72), close_bank, h=0.05)
+    bank_say("Dzień dobry! Pożyczka czy spłata?")
+
+
+def sign_loan(amount):
+    ok, msg = state.take_loan(amount)
+    show_message(msg, 8)
+    bank_say("Umowa podpisana, pieniądze na koncie!" if ok else msg)
+    if ok:
+        persist()
+    refresh_hud()
+    open_bank()
+
+
+def repay_bank(amount):
+    ok, msg = state.repay_loan(amount)
+    show_message(msg, 7)
+    bank_say("Dziękujemy za wpłatę!" if ok else msg)
+    if ok:
+        persist()
+    refresh_hud()
+    open_bank()
+
+
+def near_bank_window():
+    return on_foot and dist2d(player["root"].position, bank_clerk["pos"]) < 4.2
+
+
+def near_bank():
+    return dist2d(car.position, BANK) < 12
+
+
 def near_car_wash():
     return dist2d(car.position, CAR_WASH) < 11
 
@@ -1954,6 +2309,9 @@ def interact():
     if wash_open:
         close_wash()
         return
+    if bank_open:
+        close_bank()
+        return
     if shop_open:
         close_shop()
         return
@@ -1963,6 +2321,10 @@ def interact():
         # pieszo: automat myjni, drzwi sąsiada, praca przy domu
         if near_wash_machine():
             open_wash()
+            return
+        if near_bank_window():
+            face_player_towards(bank_clerk["pos"])
+            open_bank()
             return
         ni = near_neighbour_door()
         if ni is not None:
@@ -1974,8 +2336,8 @@ def interact():
         if dist2d(player["root"].position, car.position) < 4.5:
             show_message("Naciśnij F, żeby wsiąść do auta.", 3.5)
             return
-        show_message("Podejdź pieszo do automatu myjni albo drzwi sąsiada "
-                     "i naciśnij E. Do auta wsiadasz klawiszem F.", 4)
+        show_message("Podejdź pieszo do automatu myjni, drzwi sąsiada albo "
+                     "okienka banku i naciśnij E. Do auta wsiadasz klawiszem F.", 4)
         return
     # w aucie
     if near_shop():
@@ -1994,6 +2356,10 @@ def interact():
         show_message("Garaż: wybierz zadanie z listy po prawej. "
                      "C — przesiądź się na inne auto, F — wysiądź.", 4)
         return
+    if near_bank():
+        show_message("Bank: wysiądź z auta klawiszem F i podejdź pieszo "
+                     "do okienka (E) — pożyczka albo spłata.", 5)
+        return
     if near_car_wash():
         show_message("Myjnia: wysiądź z auta klawiszem F i podejdź pieszo "
                      "do automatu płatniczego (E).", 5)
@@ -2002,7 +2368,7 @@ def interact():
         show_message("Dom sąsiada: wysiądź z auta klawiszem F, podejdź "
                      "pieszo do drzwi i zapukaj (E).", 5)
         return
-    show_message("Podjedź do sklepu, garażu, myjni albo domu sąsiada.", 3.5)
+    show_message("Podjedź do sklepu, garażu, myjni, banku albo domu sąsiada.", 3.5)
 
 
 def place_workbench_anim():
@@ -2045,8 +2411,14 @@ def start_delivery():
 
 
 def input(key):
-    global reset_armed
-    if key == "e":
+    global reset_armed, mouse_released
+    if key in ("v", "f5"):
+        toggle_camera_view()
+    elif key == "left mouse down" and view_mode == VIEW_FPP \
+            and mouse_released and not any_menu_open():
+        mouse_released = False      # kliknięcie łapie myszkę z powrotem
+        update_mouse_lock()
+    elif key == "e":
         interact()
     elif key == "f":
         toggle_foot()
@@ -2097,16 +2469,23 @@ def input(key):
             close_shop()
         elif wash_open:
             close_wash()
+        elif bank_open:
+            close_bank()
         elif neighbour_open is not None:
             close_neighbour()
         elif install_open:
             show_message("Dokończ montaż — wybierz dobre narzędzie do każdego kroku.", 4)
+        elif view_mode == VIEW_FPP and mouse.locked:
+            mouse_released = True   # Esc najpierw zwalnia myszkę
+            update_mouse_lock()
+            show_message("Myszka zwolniona. Kliknij w grę, żeby rozglądać się "
+                         "dalej, albo Esc jeszcze raz = wyjście.", 5)
         else:
             persist()
             application.quit()
 
 
-cam_pos = Vec3(GARAGE.x, 5, GARAGE.z - 10)
+cam_pos = Vec3(GARAGE.x - 0.44, 1.34, GARAGE.z + 1.18)  # fotel kierowcy (FPP)
 frame_count = 0
 hazard_timer = 0.0
 hazard_warned = None
@@ -2124,7 +2503,7 @@ def update():
     global message_timer, delivery_target, frame_count
     global hazard_timer, hazard_warned, police_dir, police_cooldown, police_alert
     global dirt_timer, player_heading, wash_running
-    global active_neighbour_job
+    global active_neighbour_job, current_steer
     frame_count += 1
     dt = min(time.dt, 0.05)
     if message_timer > 0:
@@ -2175,6 +2554,7 @@ def update():
             steer = 1
         if held_keys["d"] or held_keys["right arrow"]:
             steer = -1
+        current_steer += (steer - current_steer) * min(1, dt * 7)
         if abs(car.speed) > 0.4:
             car.heading += steer * 52 * dt * (1 if car.speed > 0 else -1) \
                 * min(1, abs(car.speed) / 9)
@@ -2212,20 +2592,35 @@ def update():
     if on_foot and not SCREENSHOT:
         walking = False
         if (not action_anim and not shop_open and not install_open
-                and neighbour_open is None and not wash_open
+                and neighbour_open is None and not wash_open and not bank_open
                 and not (visit and visit.busy)):
-            if held_keys["a"] or held_keys["left arrow"]:
-                player_heading -= 130 * dt
-            if held_keys["d"] or held_keys["right arrow"]:
-                player_heading += 130 * dt
             move = 0
             if held_keys["w"] or held_keys["up arrow"]:
                 move = 4.6
             if held_keys["s"] or held_keys["down arrow"]:
                 move = -3.2
-            if move:
-                player["root"].position += player_forward() * move * dt
-                walking = True
+            if view_mode == VIEW_FPP:
+                # FPP: myszka obraca postać, A/D = krok w bok (strafe)
+                side = Vec3(math.cos(math.radians(player_heading)), 0,
+                            -math.sin(math.radians(player_heading)))
+                strafe = 0
+                if held_keys["d"] or held_keys["right arrow"]:
+                    strafe += 3.8
+                if held_keys["a"] or held_keys["left arrow"]:
+                    strafe -= 3.8
+                if move or strafe:
+                    player["root"].position += player_forward() * move * dt
+                    player["root"].position += side * strafe * dt
+                    walking = True
+            else:
+                # widok zza postaci: A/D obraca postać, jak dotychczas
+                if held_keys["a"] or held_keys["left arrow"]:
+                    player_heading -= 130 * dt
+                if held_keys["d"] or held_keys["right arrow"]:
+                    player_heading += 130 * dt
+                if move:
+                    player["root"].position += player_forward() * move * dt
+                    walking = True
             player["root"].x = max(-78, min(84, player["root"].x))
             player["root"].z = max(-40, min(40, player["root"].z))
             player["root"].rotation_y = player_heading
@@ -2308,9 +2703,25 @@ def update():
             persist(); refresh_hud()
     hud_speed.text = f"{int(kmh)} km/h\nlimit {SPEED_LIMIT_KMH} km/h"
     hud_speed.color = color.red if kmh > SPEED_LIMIT_KMH + 5 else color.white
+    # --- bank: upływ czasu pożyczki (raty, termin, odsetki karne)
+    for msg in state.loan_due(dt):
+        show_message(msg, 8)
+        bank_say(msg)
+        persist(); refresh_hud()
+    if bank_clerk:
+        bubble = bank_clerk["bubble"]
+        bubble["root"].look_at(camera.position)
+        dist = (camera.position - bubble["root"].position).length()
+        bubble["root"].scale = max(0.42, min(1.0, dist / 10))
+        animate_person(bank_clerk["person"], frame_count * 0.016)
     # --- sąsiedzi: cooldowny i zakupy (sklep -> powrót)
     for i in list(neighbour_cooldown):
         neighbour_cooldown[i] = max(0.0, neighbour_cooldown[i] - dt)
+    for i in list(donation_cooldown):
+        donation_cooldown[i] = max(0.0, donation_cooldown[i] - dt)
+    for i in list(work_answer):
+        has, left = work_answer[i]
+        work_answer[i] = (has, max(0.0, left - dt))
     if active_neighbour_job and active_neighbour_job["stage"] == "shop" and near_shop():
         active_neighbour_job["stage"] = "return"
         show_message("Zakupy kupione! Wróć do sąsiada i naciśnij E przy jego domu.", 6)
@@ -2321,8 +2732,10 @@ def update():
                            f"E: kop łopatą ({state.dig_progress}/4) • H: pomoc drogowa")
     elif action_anim:
         hud_prompt.text = action_anim["label"]
-    elif shop_open or install_open or neighbour_open is not None or wash_open:
+    elif shop_open or install_open or neighbour_open is not None or wash_open or bank_open:
         hud_prompt.text = ""
+    elif on_foot and near_bank_window():
+        hud_prompt.text = "E — OKIENKO BANKU: pożyczka albo spłata"
     elif on_foot and near_wash_machine():
         hud_prompt.text = (f"E — AUTOMAT MYJNI: program {CAR_WASH_PRICE} zł / "
                            f"premium {CAR_WASH_PREMIUM_PRICE} zł, karta albo gotówka")
@@ -2336,6 +2749,8 @@ def update():
         hud_prompt.text = "E — postaw stół warsztatowy w garażu"
     elif near_garage() and state.phase == "return":
         hud_prompt.text = "E — zacznij montaż w garażu"
+    elif near_bank():
+        hud_prompt.text = "F — wysiądź z auta i idź do okienka banku"
     elif near_car_wash():
         hud_prompt.text = "F — wysiądź z auta i idź do automatu myjni"
     elif near_neighbour() is not None:
@@ -2349,23 +2764,56 @@ def update():
         dot.position = to_map(Vec3(nx, 0, nz))
     dot_shop.position = to_map(SHOP)
     dot_wash.position = to_map(CAR_WASH)
+    dot_bank.position = to_map(BANK)
     dot_garage.position = to_map(GARAGE)
     if target is not None:
         dot_target.enabled = True
         dot_target.position = to_map(target)
     else:
         dot_target.enabled = False
-    # --- kamera
-    global cam_pos
-    if SCREENSHOT:
+    # --- kamera: domyślnie FPP, V/F5 przełącza na widok zza auta/postaci
+    global cam_pos, snap_camera
+    update_look(dt)
+    update_mouse_lock()
+    apply_fpp_visibility()
+    car.steering.rotation = (-18, 0, current_steer * 115)
+    if SCREENSHOT and not str(SCREENSHOT).startswith("fpp"):
         pass  # kamera ustawiona w trybie zrzutu
+    elif view_mode == VIEW_FPP:
+        if on_foot:
+            # oczy postaci: nie widać własnego ciała, widać ręce z narzędziem
+            eye = (player["root"].position + player_forward() * 0.08
+                   + Vec3(0, 1.78, 0))
+            yaw = player_heading
+            pitch = look_pitch
+            if action_anim:      # przy czynności patrzysz trochę w dół na ręce
+                pitch = pitch * 0.35 - 13
+        else:
+            # fotel kierowcy: maska, deska rozdzielcza i kierownica przed tobą
+            side = Vec3(math.cos(math.radians(car.heading)), 0,
+                        -math.sin(math.radians(car.heading)))
+            eye = (car.position + side * -0.44 + car.forward() * 0.08
+                   + Vec3(0, 1.42 + car.body.y + car.root.y, 0))
+            yaw = car.heading + look_yaw
+            pitch = look_pitch
+        if snap_camera:
+            cam_pos = eye
+            snap_camera = False
+        else:
+            # szybkie podążanie: płynne wsiadanie/wysiadanie, bez opóźnienia jazdy
+            cam_pos = cam_pos + (eye - cam_pos) * min(1, dt * 24)
+        camera.position = cam_pos
+        a, p = math.radians(yaw), math.radians(pitch)
+        look_dir = Vec3(math.sin(a) * math.cos(p), math.sin(p),
+                        math.cos(a) * math.cos(p))
+        camera.look_at(cam_pos + look_dir * 12)
     elif install_open:
         desired = Vec3(GARAGE.x + 2, 3.4, GARAGE.z + 10)
         look = Vec3(GARAGE.x, 1, GARAGE.z)
         cam_pos = cam_pos + (desired - cam_pos) * min(1, dt * 4)
         camera.position = cam_pos
         camera.look_at(look)
-    elif on_foot and not SCREENSHOT:
+    elif on_foot:
         desired = player["root"].position - player_forward() * 7.5 + Vec3(0, 4.2, 0)
         cam_pos = cam_pos + (desired - cam_pos) * min(1, dt * 3.5)
         camera.position = cam_pos
@@ -2437,8 +2885,77 @@ def setup_wash_scene():
 
 
 def setup_screenshot(kind):
-    global cam_pos, install_open, selected_tool
-    if kind == "garaz":
+    global cam_pos, install_open, selected_tool, view_mode, look_yaw, look_pitch
+    global current_steer, snap_camera
+    # stare podglądy pokazują widok zza auta/postaci, fpp-* widok z oczu
+    view_mode = VIEW_FPP if kind.startswith("fpp") else VIEW_THIRD
+    snap_camera = True
+    if kind.startswith("fpp"):
+        for b in task_buttons:
+            b.enabled = False
+        task_buttons.clear()
+    if kind == "fpp-auto":
+        state.workbench_placed = True
+        state.tutorial_step = 5
+        state.phase = "go_shop"
+        state.current_task = "plug"
+        car.root.position = Vec3(14, 0, 1)
+        car.heading = 88
+        car.speed = 14
+        car.sync()
+        current_steer = 0.18
+        look_yaw = -7
+        look_pitch = 0
+        refresh_hud()
+        hud_speed.text = f"50 km/h\nlimit {SPEED_LIMIT_KMH} km/h"
+        show_message("Widok FPP z fotela kierowcy: maska, deska i kierownica. "
+                     "Rozglądasz się myszką, V/F5 zmienia widok.", 9)
+    elif kind in ("fpp-sasiad", "fpp-pieszo"):
+        # rozmowa z sąsiadem z kamery pierwszej osoby + opcje dialogu
+        state.workbench_placed = True
+        state.tutorial_step = 5
+        state.phase = "choose"
+        state.tools = list(TOOLS)
+        car.root.position = Vec3(-21, 0, 8)
+        car.heading = 65
+        car.sync()
+        refresh_hud()
+        setup_visit_scene(0, "Cześć! Jestem Pan Marek. W czym mogę pomóc?")
+        person = neighbour_actors[0]["person"]
+        player["root"].position = Vec3(-32.2, 0, 7.2)
+        face_player_towards(person["root"].position)
+        d = player["root"].position - person["root"].position
+        person["root"].rotation_y = math.degrees(math.atan2(d.x, d.z))
+        animate_person(person, 0.35, walking=False, wave=True)
+        player["arm_r"].rotation_x = -70     # ręka gracza w kadrze FPP
+        globals()["player_heading"] = player_heading + 23
+        player["root"].rotation_y = player_heading
+        look_pitch = 6
+        open_neighbour(0)                    # opcje: auto / praca / darowizna
+        show_message("Rozmowa z sąsiadem w FPP: wybierz pytanie z przycisków.",
+                     9)
+    elif kind == "fpp-bank":
+        # bank z kamery pierwszej osoby: szyld, okienko, pracownik, menu
+        state.workbench_placed = True
+        state.tutorial_step = 5
+        state.phase = "choose"
+        state.level = 3
+        state.tools = list(TOOLS)
+        car.root.position = Vec3(-19, 0, -8)
+        car.heading = 100
+        car.sync()
+        refresh_hud()
+        globals()["on_foot"] = True
+        player["root"].enabled = True
+        player["root"].position = Vec3(BANK.x - 2.5, 0, BANK.z + 13.5)
+        face_player_towards(Vec3(BANK.x, 0, BANK.z + 2.6))
+        globals()["player_heading"] = player_heading + 23
+        player["root"].rotation_y = player_heading
+        look_pitch = 9
+        open_bank()
+        show_message("Bank w FPP: pożyczka 1000/3000/5000 zł, umowa i spłata "
+                     "przy okienku.", 9)
+    elif kind == "garaz":
         state.workbench_placed = True
         state.has_workbench = True
         state.tutorial_step = 5
@@ -2455,7 +2972,7 @@ def setup_screenshot(kind):
         state.tutorial_step = 5
         state.phase = "go_shop"
         state.current_task = "plug"
-        car.root.position = Vec3(8, 0, 1)
+        car.root.position = Vec3(14, 0, 1)
         car.heading = 88
         car.sync()
         refresh_hud()
@@ -2543,8 +3060,7 @@ def setup_screenshot(kind):
         car.heading = 15
         car.sync()
         refresh_hud()
-        setup_visit_scene(0, "Dzień dobry! Już wychodzę! Mam dla ciebie "
-                             "pracę, albo pokaż mi swoje auto!")
+        setup_visit_scene(0, "Cześć! Jestem Pan Marek. W czym mogę pomóc?")
         camera.position = Vec3(-35, 5.0, 2)
         camera.look_at(Vec3(-26.5, 1.8, 15.5))
     elif kind == "automat":
@@ -2593,10 +3109,12 @@ def setup_screenshot(kind):
 refresh_hud()
 refresh_task_buttons()
 if state.tutorial_step < 5:
-    show_message("Witaj w CarEdit! Garaż jest pusty — masz tylko auto Volt S. "
-                 "Samouczek poprowadzi cię do sklepu po stół i narzędzia.", 8)
+    show_message("Witaj w CarEdit! Widok FPP z fotela kierowcy — rozglądasz się "
+                 "myszką, V/F5 zmienia widok. Garaż jest pusty, masz tylko auto "
+                 "Volt S i 1000 zł. Samouczek poprowadzi cię do sklepu.", 8)
 else:
-    show_message("Witaj z powrotem w CarEdit! Zadania, dostawa (J), praca u sąsiadów (E), "
+    show_message("Witaj z powrotem w CarEdit! Widok FPP, rozglądanie myszką, "
+                 "V/F5 zmienia widok. Zadania, dostawa (J), praca u sąsiadów (E), "
                  "uważaj na śnieg/błoto i policję — limit 50 km/h!", 7)
 if SCREENSHOT:
     setup_screenshot(SCREENSHOT)

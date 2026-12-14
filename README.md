@@ -6,6 +6,19 @@ kupić i zarobić sam, jak w prawdziwym życiu!
 
 ## Jak grać
 
+### Kamera z pierwszej osoby (FPP) 🎥
+Gra zaczyna się w **widoku FPP** — z pierwszej osoby. W aucie siedzisz na
+**fotelu kierowcy**: widać maskę, deskę rozdzielczą, ekran i **kierownicę**,
+która obraca się przy skręcaniu. Pieszo patrzysz **oczami postaci** — nie
+widać własnego ciała, tylko ręce z narzędziem albo kartą przy czynnościach
+(montaż, pukanie do drzwi, płatność w automacie myjni, wsiadanie i wysiadanie).
+**Rozglądasz się myszką** (kursor jest ukryty i złapany w grze), a pieszo
+**A/D** to krok w bok. Klawisz **V** albo **F5** przełącza widok na kamerę
+**zza auta/postaci** i z powrotem do FPP — aktualny widok widać w HUD.
+W menu sklepu, sąsiada, banku, automatu myjni i montażu myszka jest **zwolniona**
+do klikania przycisków. **Esc** najpierw zwalnia myszkę (kliknięcie w grę
+łapie ją z powrotem), a Esc jeszcze raz wychodzi z gry.
+
 ### Samouczek (na początku)
 1. Jedź do **sklepu auto-części** (strzałka i minimapa pokazują drogę).
 2. Kup **stół warsztatowy** (250 zł) — podjedź do sklepu i naciśnij **E**.
@@ -56,13 +69,23 @@ a jeszcze szybciej **800 zł**.
 Kasa nie schodzi poniżej 0: niezapłacona reszta mandatu to **dług**, który
 spłacasz w sklepie. Po mandacie policja daje ci chwilę spokoju.
 
-### Sąsiedzi — dorabianie na auto i ulepszenia 🏠
-Przy drodze stoją **4 domy sąsiadów** (fioletowe punkty na minimapie, szyld
-„SĄSIAD - praca”). Podjedź autem, **wysiądź klawiszem F**, podejdź pieszo
-(**WASD**) do drzwi i **zapukaj klawiszem E** — usłyszysz „puk, puk!”,
-drzwi się otworzą, sąsiad wyjdzie z domu, pomacha i powie coś w **chmurce
-nad głową**. Dopiero wtedy otworzy się menu pracy i sprzedaży auta.
-Po rozmowie sąsiad wraca do domu i zamyka drzwi. Sąsiad zaproponuje pracę:
+### Sąsiedzi — rozmowa przy drzwiach 🏠
+Przy drodze stoją **4 normalne domy sąsiadów** (fioletowe punkty na minimapie,
+bez szyldu — tylko skrzynka z nazwiskiem przy drzwiach). Podjedź autem,
+**wysiądź klawiszem F**, podejdź pieszo (**WASD**) do drzwi i **zapukaj
+klawiszem E** — usłyszysz „puk, puk!”, drzwi się otworzą, sąsiad wyjdzie
+z domu, pomacha i powie coś w **chmurce nad głową**. Wtedy wybierasz
+z przycisków, o co go zapytać:
+1. **„Czy chcesz kupić ode mnie auto?”** — sąsiad chodzi wokół auta,
+   ogląda je i w chmurkach mówi, co mu się podoba albo co mu nie pasuje
+   (patrz „Sprzedaż auta sąsiadowi” niżej).
+2. **„Czy masz dla mnie pracę?”** — sąsiad odpowiada **TAK albo NIE**
+   w chmurce. Jak tak, dostajesz jedną z prac z tabeli; jak nie, powie
+   „Dziś nie mam pracy, przyjdź później”.
+3. **„Czy dasz darowiznę?”** — **mega mała szansa (5%)**: zwykle odmawia
+   („Nie dam, sam ledwo wiążę koniec z końcem”), rzadko da 20–100 zł.
+   O darowiznę tego samego sąsiada możesz pytać tylko raz na 3 minuty.
+Po rozmowie sąsiad wraca do domu i zamyka drzwi. Prace u sąsiadów:
 
 | Praca u sąsiada | Potrzeba | Zapłata |
 |---|---|---|
@@ -81,6 +104,22 @@ tak zarobisz na **ulepszenia** i **nowe auta** w sklepie:
 Kupione auto zmieniasz w garażu klawiszem **C**. Sklep ma teraz strony —
 przyciski na dole listy.
 
+### Bank i pożyczka 🏦
+Na mapie stoi **BANK** (zielony punkt na minimapie, szyld BANK). Podjedź
+autem, **wysiądź klawiszem F**, podejdź pieszo do **okienka** (pracownik
+z chmurką) i naciśnij **E**. Pożyczka jak w prawdziwym życiu:
+- kwoty do wyboru: **1000 / 3000 / 5000 zł**,
+- **oprocentowanie 10% łącznie** (pożyczasz 1000 zł, oddajesz 1100 zł),
+- **rata co dzień gry** (dzień gry = 3 minuty), **termin 7 dni gry**,
+- przed wzięciem czytasz **umowę** (kwota, koszt, rata, termin)
+  i klikasz **„Podpisz umowę”** albo **„Nie, rezygnuję”**,
+- **zdolność kredytowa**: limit zależy od poziomu (poziom 1 = 1000 zł,
+  poziom 3 = 3000 zł, poziom 5 = 5000 zł) i tylko **jedna pożyczka naraz**,
+- spłacasz w banku **ratę albo całość**; w HUD widać, ile zostało do spłaty
+  i ile dni gry do terminu,
+- **po terminie**: odsetki karne **+2% dziennie**, bank zabiera część kasy
+  z konta, a nowej pożyczki nie dostaniesz, dopóki nie spłacisz starej.
+
 ### Myjnia samochodowa 🧽
 Auto **brudnieje** od jazdy po śniegu/błocie i z czasem (widać to po lakierze
 i w HUD: „BRUDNE”). Na mapie stoi **MYJNIA** (jasnoniebieski punkt na minimapie).
@@ -96,10 +135,10 @@ Taniej: kup **zestaw do mycia (40 zł)** i umyj auto sam w sklepie za darmo.
 Czyste auto jest ważne, bo sąsiad kupujący auto nie kupi brudnego!
 
 ### Sprzedaż auta sąsiadowi 🚗💰
-U sąsiada (po zapukaniu do drzwi) jest opcja **„Pokaż auto / Sprzedaj auto
-sąsiadowi”**. Sąsiad **chodzi wokół auta i ogląda je krok po kroku**,
+U sąsiada (po zapukaniu do drzwi) zapytaj **„Czy chcesz kupić ode mnie
+auto?”**. Sąsiad **chodzi wokół auta i ogląda je krok po kroku**,
 komentując w chmurce nad głową, i **NIE zawsze kupuje** — każdy ma stałe
-preferencje i budżet (widać je w menu sąsiada):
+preferencje i budżet:
 
 | Sąsiad | Lubi kolor | Chce | Budżet |
 |---|---|---|---|
@@ -147,8 +186,10 @@ animacji. Auto jest elektryczne, więc nie ma tankowania — jest myjnia
 i lakierowanie jak w prawdziwym życiu.
 
 ## Sterowanie
+- **Myszka** — rozglądanie w widoku FPP (w menu klikanie przycisków)
+- **V / F5** — przełącz widok: FPP (pierwsza osoba) / zza auta i postaci
 - **W / S** (lub strzałki) — gaz / hamulec i wsteczny, pieszo chodzenie
-- **A / D** — skręcanie, pieszo obracanie postaci
+- **A / D** — skręcanie autem; pieszo w FPP krok w bok, zza postaci obracanie
 - **Spacja** — hamulec ręczny
 - **F** — wysiądź z auta / wsiądź do auta (przy myjni, sąsiadach i w garażu)
 - **E** — sklep / postawienie stołu / montaż / zapukaj do drzwi sąsiada /
@@ -158,7 +199,8 @@ i lakierowanie jak w prawdziwym życiu.
 - **C** — zmień auto (tylko w garażu)
 - **R** — powrót autem do garażu (nie działa, gdy jesteś zakopany!)
 - **F9** — nowa gra (kasuje zapis, trzeba nacisnąć 2 razy)
-- **Esc** — wyjście z gry (zapisuje się samo)
+- **Esc** — zwolnij myszkę (kliknięcie łapie ją z powrotem) / zamknij menu /
+  wyjście z gry (zapisuje się samo)
 
 Na ekranie widać kasę, poziom, aktualny cel, strzałkę z odległością do celu,
 prędkość z limitem 50 km/h i minimapę (czerwony punkt = ty, zielony = sklep,
