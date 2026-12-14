@@ -189,3 +189,148 @@ jobs:
 
             Zbudowano automatycznie w GitHub Actions (Godot 4.7.2, eksport Windows x86_64, dane gry wbudowane w exe).
             Commit: ${{ github.sha }}
+
+  build-android:
+    name: Eksport Android APK + publikacja v1.0
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Pobierz kod
+        uses: actions/checkout@v4
+
+      - name: JDK 17 (wymaganie eksportu Android Godot 4.x)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Android SDK (cmdline-tools, build-tools 34, platform 34)
+        uses: android-actions/setup-android@v3
+
+      - name: Pakiety Android SDK
+        run: |
+          set -euo pipefail
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platform-tools" "build-tools;34.0.0" "platforms;android-34"
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
+          ls "$ANDROID_SDK_ROOT/build-tools/34.0.0" | head
+
+      - name: Cache pobrań Godota (edytor + export templates)
+        id: godot-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/godot-downloads
+          key: godot-4.7.2-stable-linux-x86_64-templates-v1
+
+      - name: Pobierz Godot 4.7.2 i export templates
+        if: steps.godot-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p ~/godot-downloads
+          base="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}"
+          curl -fL --retry 5 --retry-delay 5 \
+            -o ~/godot-downloads/Godot_v${GODOT_VERSION}_linux.x86_64.zip \
+            "${base}/Godot_v${GODOT_VERSION}_linux.x86_64.zip"
+          curl -fL --retry 5 --retry-delay 5 \
+            -o ~/godot-downloads/Godot_v${GODOT_VERSION}_export_templates.tpz \
+            "${base}/Godot_v${GODOT_VERSION}_export_templates.tpz"
+
+      - name: Zainstaluj Godota i templates
+        run: |
+          set -euo pipefail
+          mkdir -p ~/godot-bin
+          unzip -q -o ~/godot-downloads/Godot_v${GODOT_VERSION}_linux.x86_64.zip -d ~/godot-bin
+          godot_bin="$HOME/godot-bin/Godot_v${GODOT_VERSION}_linux.x86_64"
+          chmod +x "$godot_bin"
+          echo "GODOT=$godot_bin" >> "$GITHUB_ENV"
+          templates_dir="$HOME/.local/share/godot/export_templates/${GODOT_TEMPLATES_VERSION}"
+          mkdir -p "$templates_dir" /tmp/godot-templates
+          unzip -q -o ~/godot-downloads/Godot_v${GODOT_VERSION}_export_templates.tpz -d /tmp/godot-templates
+          cp -a /tmp/godot-templates/templates/. "$templates_dir/"
+          test -f "$templates_dir/android_release.apk"
+          "$godot_bin" --version
+
+      - name: Debug keystore generowany w CI + ustawienia edytora Godota
+        run: |
+          set -euo pipefail
+          keystore="$GITHUB_WORKSPACE/debug.keystore"
+          keytool -genkeypair -v \
+            -keystore "$keystore" -storepass android -keypass android \
+            -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
+          # Preset ma placeholder; podstawiamy absolutną ścieżkę keystore'a z CI.
+          sed -i "s|__DEBUG_KEYSTORE__|$keystore|g" export_presets.cfg
+          grep -n "keystore/" export_presets.cfg
+          mkdir -p "$HOME/.config/godot"
+          for f in editor_settings-4.7.tres editor_settings-4.tres; do
+            cat > "$HOME/.config/godot/$f" <<SETTINGS
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/android_sdk_path = "$ANDROID_SDK_ROOT"
+          export/android/debug_keystore = "$keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          SETTINGS
+          done
+          echo "JAVA_HOME=$JAVA_HOME ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
+
+      - name: Import projektu (headless)
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/import-android.log"
+          timeout 600 "$GODOT" --headless --path . --import 2>&1 | tee "$log"
+          if grep -qE 'SCRIPT ERROR|Parse Error|Failed loading resource|Failed to load script' "$log"; then
+            echo "::error::Import zgłosił błędy (log powyżej)."
+            exit 1
+          fi
+
+      - name: Eksport CarEdit.apk (Android, release, arm64)
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          log="$RUNNER_TEMP/export-android.log"
+          timeout 900 "$GODOT" --headless --path . --export-release "Android" "$GITHUB_WORKSPACE/build/CarEdit.apk" 2>&1 | tee "$log"
+          if grep -qE 'SCRIPT ERROR|Parse Error|Failed loading resource|Failed to load script' "$log"; then
+            echo "::error::Eksport Android zgłosił błędy (log powyżej)."
+            exit 1
+          fi
+
+      - name: Weryfikacja CarEdit.apk
+        run: |
+          set -euo pipefail
+          test -f build/CarEdit.apk
+          size=$(stat -c%s build/CarEdit.apk)
+          echo "Rozmiar CarEdit.apk: $size bajtów"
+          if [ "$size" -lt 5000000 ]; then
+            echo "::error::CarEdit.apk jest podejrzanie mały ($size bajtów)."
+            exit 1
+          fi
+          "$ANDROID_SDK_ROOT/build-tools/34.0.0/apksigner" verify --verbose build/CarEdit.apk
+          "$ANDROID_SDK_ROOT/build-tools/34.0.0/aapt" dump badging build/CarEdit.apk | head -5
+          ls -lh build/
+
+      - name: Artefakt (kopia zapasowa buildu)
+        uses: actions/upload-artifact@v4
+        with:
+          name: CarEdit-apk
+          path: build/CarEdit.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Publikacja APK w tym samym Releases v1.0 (obok exe)
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: v1.0
+          name: CarEdit v1.0
+          draft: false
+          prerelease: false
+          make_latest: true
+          overwrite_files: true
+          fail_on_unmatched_files: true
+          append_body: true
+          files: build/CarEdit.apk
+          body: |
+            📱 **Android:** pobierz **CarEdit.apk** (przyciski dotykowe: strzałki, gaz/hamulec, E, F, biegi P R N D). Instalacja wymaga zgody na instalowanie aplikacji z nieznanych źródeł.
