@@ -206,7 +206,7 @@ class TestSellCarToNeighbour(unittest.TestCase):
         ok, msg = s.sell_car_to_neighbour(1)
         self.assertFalse(ok)
         self.assertIn("nie kupuje", msg)
-        self.assertEqual(s.owned_cars, ["volt"])  # auto nadal twoje
+        self.assertEqual(s.owned_cars, ["grat"])  # auto nadal twoje (startowy grat)
 
     def test_fix_car_then_neighbour_buys_at_fair_price(self):
         s = self.seller_state()
@@ -217,14 +217,15 @@ class TestSellCarToNeighbour(unittest.TestCase):
         s.installed_part = "neon"
         info = s.inspect_car(1)
         self.assertTrue(info["will_buy"], info)
-        self.assertEqual(info["price"], 7800)  # 5000 baza + 300 neony + 300 czyste + 2200 kolor
+        # grat tani: 900 baza + 300 neony + 300 czyste + 500 kolor
+        self.assertEqual(info["price"], 2000)
         before = s.money
         ok, msg = s.sell_car_to_neighbour(1)
         self.assertTrue(ok, msg)
-        self.assertEqual(s.money, before + 7800)
-        # nie zostajesz bez auta: podstawowe auto zastępcze
-        self.assertEqual(s.owned_cars, ["volt"])
-        self.assertEqual(s.current_car, "volt")
+        self.assertEqual(s.money, before + 2000)
+        # nie zostajesz bez auta: tani grat zastępczy, Teslo kupisz w sklepie
+        self.assertEqual(s.owned_cars, ["grat"])
+        self.assertEqual(s.current_car, "grat")
         self.assertIsNone(s.installed_part)
         # ten sam sąsiad drugi raz nie kupi
         ok, msg = s.sell_car_to_neighbour(1)
@@ -297,7 +298,7 @@ class TestSellCarToNeighbour(unittest.TestCase):
             s2 = load_game(p)
         self.assertEqual(s2.sold_to_neighbours, [0])
         self.assertEqual(s2.cars_sold, 1)
-        self.assertEqual(s2.current_car, "volt")
+        self.assertEqual(s2.current_car, "grat")
 
 
 class TestNeighbourVisitAndCardPayment(unittest.TestCase):
@@ -454,3 +455,188 @@ class TestBankLoan(unittest.TestCase):
         self.assertTrue(any("po terminie" in m for m in msgs))
         self.assertGreaterEqual(s.loan_overdue_days, 1)
         self.assertLess(s.money, money_before)    # bank zabrał część kasy
+
+
+from game_logic import (BUILD_PARTS, BUILD_STAGES, CARS, CONVERSIONS,
+                        CONVERSION_CATEGORIES, gear_allows_drive,
+                        search_conversions, shift_gear)
+import random as _random
+
+
+class TestGratStartAndEnergy(unittest.TestCase):
+    def test_start_from_grat_not_tesla(self):
+        s = GameState()
+        self.assertEqual(s.current_car, "grat")
+        self.assertEqual(s.owned_cars, ["grat"])
+        self.assertEqual(s.money, 1000)
+        self.assertTrue(s.car_dirty)               # grat brudny na starcie
+        self.assertFalse(s.is_electric)            # benzyna: paliwo + obroty
+        self.assertGreater(CARS["volt"]["price"], 10000)  # Teslo do kupienia
+
+    def test_gearbox_prnd_rules(self):
+        self.assertEqual(shift_gear("P", "D", 0)[1], "D")
+        self.assertFalse(shift_gear("D", "P", 60)[0])     # P tylko na postoju
+        self.assertFalse(shift_gear("D", "R", 40)[0])
+        self.assertTrue(gear_allows_drive("D", True, True))
+        self.assertFalse(gear_allows_drive("N", True, True))   # bez D nie jedzie
+        self.assertFalse(gear_allows_drive("D", True, False))  # bez R nie cofa
+        self.assertTrue(gear_allows_drive("R", True, False))
+        self.assertFalse(gear_allows_drive("D", False, True))  # silnik wyłączony
+
+    def test_grat_fuel_and_refuel_card(self):
+        s = GameState(money=1000)
+        before = s.fuel_liters
+        ok, msg = s.refuel(10, "karta")
+        self.assertTrue(ok, msg)
+        self.assertAlmostEqual(s.fuel_liters, before + 10)
+        self.assertEqual(s.money, 1000 - 65)       # 6,50 zł/l jak IRL
+        self.assertIn("kartą", msg)
+        self.assertFalse(s.charge_battery(10)[0])  # grat nie ładuje się
+
+    def test_electric_battery_charge_and_regen(self):
+        s = GameState(money=5000, owned_cars=["grat", "volt"], current_car="volt",
+                      battery_pct=50)
+        self.assertTrue(s.is_electric)
+        ok, msg = s.charge_battery(20, "karta")
+        self.assertTrue(ok, msg)
+        self.assertEqual(s.money, 5000 - 36)       # 1,80 zł/kWh jak IRL
+        self.assertGreater(s.battery_pct, 80)
+        self.assertFalse(s.refuel(10)[0])          # elektryk nie tankuje
+        s.battery_pct = 50
+        s.drive_energy(1000, 50, braking=False)
+        drained = s.battery_pct
+        s.battery_pct = 50
+        s.drive_energy(1000, 50, braking=True)     # rekuperacja
+        self.assertGreater(s.battery_pct, drained)
+
+    def test_low_and_empty_energy(self):
+        s = GameState(owned_cars=["volt"], current_car="volt", battery_pct=16)
+        warn = s.drive_energy(3000, 60)
+        self.assertIn("Niska bateria", warn or "")
+        self.assertLess(s.car_stats()["accel"], CARS["volt"]["accel"])
+        s.battery_pct = 0.1
+        warn = s.drive_energy(20000, 60)
+        self.assertIn("pusta", warn or "")
+        s.money = 1000
+        self.assertTrue(s.emergency_energy()[0])
+        self.assertGreaterEqual(s.battery_pct, 25)
+
+    def test_grat_start_sometimes_fails_then_repair_fixes(self):
+        s = GameState()
+        results = [s.try_start_engine(_random.Random(i))[0] for i in range(20)]
+        self.assertIn(False, results)              # czasem nie odpala
+        s.upgrades.append("naprawa_silnika")
+        for i in range(10):
+            self.assertTrue(s.try_start_engine(_random.Random(i))[0])
+
+
+class TestConversionsAndContracts(unittest.TestCase):
+    def test_catalog_at_least_100_unique_positive(self):
+        self.assertGreaterEqual(len(CONVERSIONS), 100)
+        names = [c["name"] for c in CONVERSIONS.values()]
+        self.assertEqual(len(names), len(set(names)))
+        for c in CONVERSIONS.values():
+            self.assertGreater(c["price"], 0)
+            self.assertGreater(c["job_pay"], 0)
+            self.assertGreaterEqual(c["level"], 1)
+            self.assertTrue(c["tools"])
+        self.assertTrue(search_conversions("taksówka"))
+        self.assertTrue(search_conversions("", "Praca"))
+        self.assertIn("Sport", CONVERSION_CATEGORIES)
+
+    def test_conversion_work_or_sell(self):
+        s = GameState(money=5000, level=3, tools=list(TOOLS))
+        conv = next(c for c in CONVERSIONS.values()
+                    if c["car"] == "grat" and c["type"] == "Taksówka")
+        value_before = s.car_value()
+        ok, msg = s.buy_conversion(conv["id"])
+        self.assertTrue(ok, msg)
+        self.assertGreater(s.car_value(), value_before)   # sprzedaż drożej
+        before = s.money
+        ok, msg = s.conversion_job()                      # albo praca nią
+        self.assertTrue(ok, msg)
+        self.assertEqual(s.money, before + conv["job_pay"])
+
+    def test_contracts_never_end_and_grow(self):
+        s = GameState(level=2)
+        pays = []
+        for i in range(8):
+            ok, msg = s.complete_contract(_random.Random(i))
+            self.assertTrue(ok, msg)
+            self.assertIsNotNone(s.contract)       # zawsze nowy kontrakt
+            pays.append(s.contract["pay"])
+        self.assertEqual(s.contracts_done, 8)
+        self.assertGreater(max(pays), 220)
+
+
+class TestBuildCarFromZero(unittest.TestCase):
+    def test_build_stages_to_finished_car(self):
+        s = GameState(money=100000, level=10, tools=list(TOOLS))
+        parts = ["karoseria_sedan", "silnik_elektryczny", "skrzynia_automat",
+                 "kola_felgi_opony", "hamulce", "zawieszenie", "wnetrze",
+                 "swiatla", "szyby", "wydech", "akumulator", "chlodnica"]
+        for pid in parts:
+            self.assertTrue(s.buy_build_part(pid)[0], pid)
+        self.assertFalse(s.buy_build_part("karoseria_pickup")[0])  # jedna karoseria
+        for _ in BUILD_STAGES:
+            self.assertTrue(s.assemble_build_stage()[0])
+        self.assertIn("custom", s.owned_cars)
+        self.assertTrue(s.select_car("custom")[0])
+        self.assertTrue(s.is_electric)             # silnik elektryczny z baterii
+        self.assertGreater(s.car_value(), 10000)   # sprzeda się drożej
+
+    def test_build_requires_parts_and_tools(self):
+        s = GameState(money=100000, level=10, tools=[])
+        ok, msg = s.assemble_build_stage()
+        self.assertFalse(ok)
+        self.assertIn("Karoseria", msg)
+        s.buy_build_part("karoseria_hatchback")
+        ok, msg = s.assemble_build_stage()
+        self.assertFalse(ok)
+        self.assertIn("Spawarka", msg)
+
+
+from game_logic import SHOP_DEPARTMENTS, SHOP_SHELF_ITEMS, shelf_item_info
+
+
+class TestMegaShopStealBailiff(unittest.TestCase):
+    def test_departments_and_shelf_items(self):
+        self.assertEqual(len(SHOP_DEPARTMENTS), 8)
+        for dept in ("SILNIKI", "KOŁA I OPONY", "HAMULCE", "WNĘTRZE",
+                     "NARZĘDZIA", "LAKIERY", "ELEKTRYKA", "KAROSERIE"):
+            self.assertIn(dept, SHOP_DEPARTMENTS)
+        for dept, action in SHOP_SHELF_ITEMS:
+            name, price = shelf_item_info(action)
+            self.assertTrue(name)
+            self.assertGreater(price, 0)
+
+    def test_pay_at_checkout_card_and_cash(self):
+        s = GameState(money=2000)
+        ok, msg = s.pay_at_checkout("tool:mlotek", "karta")
+        self.assertTrue(ok, msg)
+        self.assertIn("kartą", msg)
+        self.assertIn("mlotek", s.tools)
+        ok, msg = s.pay_at_checkout("tool:tester", "gotowka")
+        self.assertTrue(ok, msg)
+        self.assertIn("gotówką", msg)
+
+    def test_steal_then_bailiff_seizes_value_plus_penalty(self):
+        s = GameState(money=3000, tools=["wiertarka", "spawarka"])
+        ok, msg = s.steal_item("buildpart:silnik_benzyna_mocny")
+        self.assertTrue(ok, msg)
+        self.assertIn("ALARM", msg)
+        self.assertEqual(s.wanted_level, 1)
+        ok, msg = s.bailiff_seizure()
+        self.assertTrue(ok, msg)
+        self.assertIn("KOMORNIK", msg)
+        self.assertIn("zabrał", msg)
+        self.assertEqual(s.stolen_value, 0)
+        self.assertEqual(s.wanted_level, 0)
+
+    def test_escape_keeps_item_but_wanted_grows(self):
+        s = GameState(money=100)
+        self.assertTrue(s.steal_item("tool:tester")[0])
+        ok, msg = s.escape_police()
+        self.assertTrue(ok, msg)
+        self.assertIn("tester", s.tools)          # część zostaje
+        self.assertEqual(s.wanted_level, 2)       # policja szybsza następnym razem
