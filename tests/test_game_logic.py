@@ -33,7 +33,8 @@ class TestTutorial(unittest.TestCase):
 
     def test_tutorial_flow_and_money(self):
         s = ready_state()
-        self.assertEqual(s.money, START_MONEY - WORKBENCH_PRICE - 300)
+        self.assertEqual(s.money, START_MONEY - WORKBENCH_PRICE - 440)
+        self.assertEqual(START_MONEY, 1000)  # kasa startowa 1k
         self.assertTrue(set(BASIC_TOOLS) <= set(s.tools))
         self.assertEqual(s.tutorial_step, 4)
 
@@ -53,6 +54,8 @@ class TestTasks(unittest.TestCase):
                 s.delivery_job()
             self.assertTrue(s.buy_tool(tool)[0])
         self.assertTrue(s.choose_task("neon")[0])
+        while s.money < TASKS["neon"]["part_price"]:
+            s.delivery_job()
         self.assertTrue(s.buy_part()[0])
         self.assertTrue(s.start_install()[0])
         ok, msg = s.install_click("mlotek" if "mlotek" in s.tools else "klucze")
@@ -66,7 +69,9 @@ class TestTasks(unittest.TestCase):
                 s.delivery_job()
             s.buy_tool(tool)
         s.choose_task("plug")
-        s.buy_part()
+        while s.money < TASKS["plug"]["part_price"]:
+            s.delivery_job()
+        self.assertTrue(s.buy_part()[0])
         self.assertTrue(s.start_install()[0])
         for tool, _ in TASKS["plug"]["steps"]:
             self.assertTrue(s.install_click(tool)[0])
@@ -133,15 +138,16 @@ class TestSnowMudPoliceNeighbours(unittest.TestCase):
         s = ready_state()
         self.assertFalse(s.speeding_fine(SPEED_LIMIT_KMH, police_near=True)[0])
         self.assertFalse(s.speeding_fine(90, police_near=False)[0])
+        s.money = 2000
         before = s.money
         ok, msg = s.speeding_fine(90, police_near=True)
         self.assertTrue(ok)
         self.assertIn("Mandat", msg)
-        self.assertEqual(s.money, before - FINE_AMOUNT)
+        self.assertEqual(s.money, before - 800)  # 40 ponad limit
         s.money = 30
         s.speeding_fine(95, police_near=True)
         self.assertEqual(s.money, 0)  # kasa nie schodzi poniżej 0
-        self.assertEqual(s.fine_debt, FINE_AMOUNT - 30)
+        self.assertEqual(s.fine_debt, 800 - 30)
         s.money = 1000
         self.assertTrue(s.pay_debt()[0])
         self.assertEqual(s.fine_debt, 0)
@@ -174,3 +180,121 @@ class TestSnowMudPoliceNeighbours(unittest.TestCase):
     def test_shovels_are_cheap_and_early(self):
         self.assertLessEqual(TOOLS["lopata_snieg"]["price"], 120)
         self.assertLessEqual(TOOLS["szpadel"]["price"], 120)
+
+
+from game_logic import (CAR_WASH_PREMIUM_PRICE, CAR_WASH_PRICE, NEIGHBOUR_PREFS,
+                        REPAINT_PRICE, fine_amount)
+
+
+class TestSellCarToNeighbour(unittest.TestCase):
+    def seller_state(self):
+        s = ready_state()
+        s.money = 5000
+        s.tutorial_step = 5
+        s.phase = "choose"
+        return s
+
+    def test_neighbour_refuses_and_says_what_is_wrong(self):
+        s = self.seller_state()
+        s.car_dirty = True
+        info = s.inspect_car(1)  # Pani Zosia: żółty, czyste, neony
+        self.assertFalse(info["will_buy"])
+        reasons = " ".join(info["reasons"])
+        self.assertIn("brudne", reasons)
+        self.assertIn("żółty", reasons)
+        self.assertIn("neon", reasons.lower())
+        ok, msg = s.sell_car_to_neighbour(1)
+        self.assertFalse(ok)
+        self.assertIn("nie kupuje", msg)
+        self.assertEqual(s.owned_cars, ["volt"])  # auto nadal twoje
+
+    def test_fix_car_then_neighbour_buys_at_fair_price(self):
+        s = self.seller_state()
+        s.car_dirty = True
+        self.assertTrue(s.car_wash()[0])              # myjnia 40 zł
+        self.assertFalse(s.car_dirty)
+        self.assertTrue(s.repaint("zolty")[0])        # lakierowanie IRL 1800 zł
+        s.installed_part = "neon"
+        info = s.inspect_car(1)
+        self.assertTrue(info["will_buy"], info)
+        self.assertEqual(info["price"], 7800)  # 5000 baza + 300 neony + 300 czyste + 2200 kolor
+        before = s.money
+        ok, msg = s.sell_car_to_neighbour(1)
+        self.assertTrue(ok, msg)
+        self.assertEqual(s.money, before + 7800)
+        # nie zostajesz bez auta: podstawowe auto zastępcze
+        self.assertEqual(s.owned_cars, ["volt"])
+        self.assertEqual(s.current_car, "volt")
+        self.assertIsNone(s.installed_part)
+        # ten sam sąsiad drugi raz nie kupi
+        ok, msg = s.sell_car_to_neighbour(1)
+        self.assertFalse(ok)
+        self.assertIn("już kupił", msg)
+
+    def test_preferences_are_fixed_and_different(self):
+        s = self.seller_state()
+        prefs = [s.neighbour_preferences(i) for i in range(4)]
+        self.assertEqual(len({p["name"] for p in prefs}), 4)
+        self.assertEqual(len({p["color"] for p in prefs}), 4)
+        self.assertEqual(s.neighbour_preferences(0), NEIGHBOUR_PREFS[0])
+        self.assertIn("Pan Marek", s.neighbour_preferences_text(0))
+
+    def test_debt_and_budget_can_block_sale(self):
+        s = self.seller_state()
+        s.repaint("czarny")
+        s.upgrades = ["silnik"]
+        s.fine_debt = 400
+        info = s.inspect_car(2)  # Pan Tomek: czarny, silnik, bez długu
+        self.assertFalse(info["will_buy"])
+        self.assertIn("dług", " ".join(info["reasons"]))
+        s.fine_debt = 0
+        self.assertTrue(s.inspect_car(2)["will_buy"])
+
+    def test_car_wash_prices_and_wax(self):
+        s = self.seller_state()
+        self.assertEqual(CAR_WASH_PRICE, 40)
+        self.assertEqual(CAR_WASH_PREMIUM_PRICE, 60)
+        s.car_dirty = True
+        before = s.money
+        self.assertTrue(s.car_wash(premium=True)[0])
+        self.assertEqual(s.money, before - 60)
+        self.assertFalse(s.car_dirty)
+        s.make_car_dirty()
+        self.assertFalse(s.car_dirty)  # wosk chroni
+        s.make_car_dirty(); s.make_car_dirty()
+        self.assertTrue(s.car_dirty)   # wosk się skończył
+        # zestaw do mycia = tańsza opcja
+        s.tools.append("mycie")
+        self.assertTrue(s.wash_car()[0])
+        self.assertFalse(s.car_dirty)
+
+    def test_irl_prices_and_fine_tiers(self):
+        self.assertEqual(TOOLS["srubokret"]["price"], 30)
+        self.assertEqual(TOOLS["klucze"]["price"], 150)
+        self.assertEqual(TOOLS["lewarek"]["price"], 180)
+        self.assertEqual(TOOLS["lopata_snieg"]["price"], 60)
+        self.assertEqual(TOOLS["szpadel"]["price"], 70)
+        self.assertEqual(REPAINT_PRICE, 1800)
+        self.assertEqual(fine_amount(65), 200)   # do 20 ponad limit
+        self.assertEqual(fine_amount(75), 400)
+        self.assertEqual(fine_amount(95), 800)
+        # 1000 zł startu starcza na stół + podstawowe narzędzia + łopatę
+        s = GameState()
+        s.tutorial_step = 1
+        self.assertTrue(s.buy_workbench()[0])
+        self.assertTrue(s.buy_basic_tools()[0])
+        self.assertTrue(s.buy_tool("lopata_snieg")[0])
+        self.assertGreaterEqual(s.money, 0)
+
+    def test_sale_state_survives_save_load(self):
+        s = self.seller_state()
+        s.repaint("niebieski")
+        s.upgrades = ["opony"]
+        self.assertTrue(s.sell_car_to_neighbour(0)[0])  # Pan Marek
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "save.json"
+            save_game(s, p)
+            s2 = load_game(p)
+        self.assertEqual(s2.sold_to_neighbours, [0])
+        self.assertEqual(s2.cars_sold, 1)
+        self.assertEqual(s2.current_car, "volt")
