@@ -51,11 +51,20 @@ lista zadań z boku ekranu, minimapa z trasą, zapis gry.
 - **L** światła, **Q/Z/X** kierunkowskazy, **B** pasy, **K** maska,
   **T** bagażnik, **G** klakson, **Y** wycieraczki, **TAB** lista zadań
 
+## Telefon (Android)
+W Releases v1.0 obok exe jest **CarEdit.apk** — ta sama gra ze sterowaniem
+dotykowym: strzałki skrętu/chodzenia, GAZ i HAMULEC, E akcja, F wsiadanie,
+I silnik, V widok, J praca, biegi P R N D, menu zadań, telefon i pomoc.
+Rozglądanie przeciąganiem palca. Na Windows przyciski dotykowe są ukryte.
+Instalacja APK wymaga zgody na instalowanie aplikacji z nieznanych źródeł.
+
 ## Pobieranie i budowanie
-Gotowy **CarEdit.exe** jest w Releases (v1.0). Ze źródeł: otwórz projekt
-w Godot 4.7.2 albo zbuduj przez GitHub Actions
-(`.github/workflows/build-exe.yml` eksportuje Windows x86_64 z PCK w środku
-i publikuje do Releases v1.0). Test: `godot --headless --path . -- --self-test`.
+Gotowe **CarEdit.exe** (Windows) i **CarEdit.apk** (Android) są w Releases
+(v1.0). Ze źródeł: otwórz projekt w Godot 4.7.2 albo zbuduj przez GitHub
+Actions (`.github/workflows/build-exe.yml`: job Windows eksportuje exe x86_64
+z PCK w środku, job Android buduje APK arm64 z JDK 17, Android SDK 34
+i debug keystore generowanym w CI; oba publikują do Releases v1.0).
+Test: `godot --headless --path . -- --self-test`.
 
 To nie jest grafika GTA — to możliwie ładna grafika 3D w Godocie.
 © 2026 ToNieBanan.
