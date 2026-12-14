@@ -22,16 +22,16 @@ if "--screenshot" in sys.argv:
     i = sys.argv.index("--screenshot")
     SCREENSHOT = sys.argv[i + 1] if i + 1 < len(sys.argv) else "garaz"
 
-from ursina import (AmbientLight, Button, DirectionalLight, Entity, Mesh, Sky, Text,
-                    Ursina, Vec3, application, camera, color, held_keys, invoke,
-                    mouse, scene, time, window)
+from ursina import (AmbientLight, Audio, Button, DirectionalLight, Entity, Mesh,
+                    Sky, Text, Ursina, Vec3, application, camera, color,
+                    held_keys, invoke, mouse, scene, time, window)
 
 from game_logic import (BASIC_TOOLS, CAR_COLORS, CAR_WASH_PREMIUM_PRICE,
                         CAR_WASH_PRICE, CARS, HAZARDS, NEIGHBOUR_JOBS,
                         NEIGHBOUR_PREFS, NON_INSTALL_TOOLS, REPAINT_PRICE,
                         SPEED_LIMIT_KMH, TASKS, TOOLS, UPGRADES,
                         WORKBENCH_PRICE, WORKBENCH_PRO_PRICE,
-                        GameState, load_game, save_game)
+                        GameState, NeighbourVisit, load_game, save_game)
 
 VERSION = "1.0"
 BASE = Path(getattr(sys, "_MEIPASS", Path(__file__).parent))
@@ -126,6 +126,90 @@ def plane(pos, scale, col=color.white, texture=None, texture_scale=(1, 1),
     return e
 
 
+# ------------------------------------------------------------------ postacie
+def make_person(shirt, pants, hair, skin=color.rgb32(242, 198, 160)):
+    """Prosta postać 3D z ruchomymi rękami i nogami (chodzenie, machanie,
+    pukanie, praca narzędziami). Przód postaci = +Z."""
+    root = Entity()
+    parts = {"root": root}
+    for side, dx in (("l", -0.17), ("r", 0.17)):       # nogi
+        pivot = Entity(parent=root, position=(dx, 0.88, 0))
+        box((0, -0.38, 0), (0.26, 0.76, 0.3), col=pants, parent=pivot)
+        box((0, -0.82, 0.07), (0.28, 0.14, 0.44), col=color.rgb32(30, 30, 34),
+            parent=pivot)                              # but
+        parts[f"leg_{side}"] = pivot
+    box((0, 1.22, 0), (0.66, 0.78, 0.4), col=shirt, parent=root)   # tułów
+    box((0, 1.02, 0.21), (0.5, 0.14, 0.03), col=color.rgb32(255, 193, 7),
+        parent=root)                                   # pasek/odblask
+    for side, dx in (("l", -0.44), ("r", 0.44)):       # ręce
+        pivot = Entity(parent=root, position=(dx, 1.52, 0))
+        box((0, -0.32, 0), (0.22, 0.64, 0.24), col=shirt, parent=pivot)
+        Entity(parent=pivot, model="sphere", position=(0, -0.72, 0), scale=0.24,
+               color=skin)                             # dłoń
+        parts[f"arm_{side}"] = pivot
+    Entity(parent=root, model="sphere", position=(0, 1.92, 0), scale=0.56,
+           color=skin)                                 # głowa
+    Entity(parent=root, model="sphere", position=(0, 2.06, -0.05),
+           scale=(0.58, 0.4, 0.58), color=hair)        # włosy/czapka
+    for dx in (-0.11, 0.11):                           # oczy
+        Entity(parent=root, model="sphere", position=(dx, 1.94, 0.26), scale=0.07,
+               color=color.black)
+    box((0, 1.8, 0.27), (0.18, 0.05, 0.03), col=color.rgb32(160, 80, 70),
+        parent=root)                                   # usta
+    return parts
+
+
+def animate_person(p, t, walking=False, wave=False):
+    """Chodzenie (wahadło rąk i nóg + podskoki) i machanie prawą ręką."""
+    if walking:
+        swing = math.sin(t * 9) * 34
+        p["leg_l"].rotation_x = swing
+        p["leg_r"].rotation_x = -swing
+        p["arm_l"].rotation_x = -swing * 0.8
+        if not wave:
+            p["arm_r"].rotation_x = swing * 0.8
+            p["arm_r"].rotation_z = 0
+        p["root"].y = abs(math.sin(t * 9)) * 0.09
+    else:
+        p["leg_l"].rotation_x *= 0.8
+        p["leg_r"].rotation_x *= 0.8
+        p["arm_l"].rotation_x *= 0.8
+        p["root"].y *= 0.8
+        if not wave:
+            p["arm_r"].rotation_x *= 0.8
+            p["arm_r"].rotation_z *= 0.8
+    if wave:                                           # machanie ręką
+        p["arm_r"].rotation_z = -145 + math.sin(t * 10) * 28
+        p["arm_r"].rotation_x = 0
+
+
+def make_bubble():
+    """Chmurka z tekstem nad głową (billboard, zawsze zwrócona do kamery)."""
+    root = Entity(enabled=False)
+    back = plane((0, 0, -0.03), (5.0, 1.75), col=color.rgb32(40, 44, 56),
+                 parent=root, rotation=(0, 0, 0))
+    front = plane((0, 0, 0), (4.8, 1.58), col=color.white, parent=root,
+                  rotation=(0, 0, 0))
+    tail = plane((0, -1.02, -0.01), (0.55, 0.55), col=color.white, parent=root,
+                 rotation=(0, 0, 45))
+    for part in (back, front, tail):
+        part.double_sided = True
+    txt = Text(text=" ", parent=root, position=(0, 0, 0.08), scale=15,
+               color=color.black, origin=(0, 0))
+    txt.double_sided = True
+    txt.rotation_y = 180   # billboard look_at odwraca tekst — obracamy z powrotem
+    return {"root": root, "text": txt, "tail": tail, "line": None}
+
+
+def set_bubble(bubble, line):
+    if bubble["line"] == line:
+        return
+    bubble["line"] = line
+    bubble["root"].enabled = bool(line)
+    if line:
+        bubble["text"].text = "\n".join(textwrap.wrap(line, 27))
+
+
 # ------------------------------------------------------------------ miasto
 def build_city():
     plane((0, -0.05, 0), (190, 110), texture=asset("grass.png"), texture_scale=(24, 14))
@@ -170,6 +254,10 @@ def build_city():
                color=color.rgb32(72, 140, 62))
 
 
+garage_gate = {"e": None, "closed_y": 2.6, "open01": 0.0}
+shop_doors = []
+
+
 def build_garage():
     gx, gz = GARAGE.x, GARAGE.z
     plane((gx, 0.04, gz), (17, 15), texture=asset("concrete.png"), texture_scale=(4, 4))
@@ -178,7 +266,12 @@ def build_garage():
     box((gx - 8.5, 3, gz), (0.5, 6, 15), texture=wall, texture_scale=(4, 1.5), collide=True)
     box((gx + 8.5, 3, gz), (0.5, 6, 15), texture=wall, texture_scale=(4, 1.5), collide=True)
     box((gx, 6.2, gz), (18, 0.5, 16.5), col=color.rgb32(80, 84, 92))          # dach
-    box((gx, 5.1, gz + 7.5), (17, 1.9, 0.5), col=color.rgb32(96, 104, 116))    # zwinięta brama
+    gate = box((gx, 2.6, gz + 7.5), (15.5, 5.2, 0.35),
+               col=color.rgb32(110, 120, 134))   # brama garażu (zwija się w górę)
+    for gy in (-1.8, -0.6, 0.6, 1.8):
+        box((0, gy, 0.2), (15.5, 0.16, 0.06), col=color.rgb32(80, 88, 100), parent=gate)
+    garage_gate["e"] = gate
+    garage_gate["closed_y"] = 2.6
     box((gx - 8.2, 2.5, gz + 7.5), (0.7, 5, 0.7), col=color.rgb32(96, 104, 116), collide=True)
     box((gx + 8.2, 2.5, gz + 7.5), (0.7, 5, 0.7), col=color.rgb32(96, 104, 116), collide=True)
     plane((gx, 6.9, gz + 7.9), (13, 2.2), texture=asset("sign_garage.png"), rotation=(0, 0, 0))
@@ -213,8 +306,13 @@ def build_shop():
     box((sx, 4, sz), (20, 8, 12), texture=asset("facade2.png"),
         texture_scale=(3, 1.4), collide=True)
     box((sx, 8.3, sz), (21, 0.6, 13), col=color.rgb32(52, 96, 70))
-    plane((sx, 2.2, sz + 6.06), (16, 4.2), col=color.rgb32(120, 200, 235), rotation=(0, 0, 0))
-    for dx in (-6, -2, 2, 6):
+    plane((sx, 2.2, sz + 6.02), (16, 4.2), col=color.rgb32(70, 90, 110), rotation=(0, 0, 0))
+    for dx, side in ((-2.1, -1), (2.1, 1)):   # automatyczne drzwi sklepu
+        door = box((sx + dx, 2.1, sz + 6.12), (4.0, 4.2, 0.12),
+                   col=color.rgb32(140, 215, 245))
+        box((side * -1.7, 0, 0.1), (0.16, 3.6, 0.08), col=color.dark_gray, parent=door)
+        shop_doors.append({"e": door, "closed_x": sx + dx, "side": side})
+    for dx in (-7.5, -5.2, 5.2, 7.5):
         box((sx + dx, 2.2, sz + 6.1), (0.25, 4.2, 0.1), col=color.dark_gray)
     plane((sx, 6.6, sz + 6.1), (17, 2.6), texture=asset("sign_shop.png"), rotation=(0, 0, 0))
     plane((sx, 0.05, SHOP.z), (13, 7), col=color.green, alpha=0.20)  # parking sklepu
@@ -224,8 +322,13 @@ def build_shop():
 
 
 
+wash_brushes = []
+wash_machine = {}   # automat płatniczy: ekran, czytnik karty, pozycja
+
+
 def build_car_wash():
-    """Myjnia samochodowa: budynek z szyldem MYJNIA, łukiem i szczotkami."""
+    """Myjnia samochodowa: budynek z szyldem MYJNIA, łukiem, szczotkami
+    i automatem płatniczym (programy + płatność kartą/gotówką)."""
     wx, wz = CAR_WASH.x, CAR_WASH.z
     box((wx, 0.05, wz + 3), (14, 0.1, 12), col=color.rgb32(90, 96, 104),
         texture=asset("concrete.png"))
@@ -239,11 +342,35 @@ def build_car_wash():
     # łuk myjni i niebieskie szczotki walcowe
     box((wx, 4.6, wz + 2), (8.5, 0.5, 0.5), col=color.rgb32(20, 150, 220))
     for dx in (-3.4, 3.4):
-        Entity(model=CYLINDER, position=(wx + dx, 2.1, wz + 2),
-               scale=(1.1, 4.2, 1.1), color=color.rgb32(40, 170, 240))
-        Entity(model=CYLINDER, position=(wx + dx, 2.1, wz - 1.5),
-               scale=(1.1, 4.2, 1.1), color=color.rgb32(90, 200, 250))
+        for dz, c in ((2, color.rgb32(40, 170, 240)), (-1.5, color.rgb32(90, 200, 250))):
+            brush = Entity(model=CYLINDER, position=(wx + dx, 2.1, wz + dz),
+                           scale=(1.1, 4.2, 1.1), color=c)
+            for k in range(6):  # paski szczotki, widać obrót podczas mycia
+                a = k * math.pi / 3
+                box((0.52 * math.cos(a), 0, 0.52 * math.sin(a)), (0.16, 4.0, 0.16),
+                    col=color.white, parent=brush)
+            wash_brushes.append(brush)
     plane((wx, 0.06, wz + 6.5), (9, 5), col=color.cyan, alpha=0.22)  # wjazd
+    # --- automat płatniczy przy wjeździe (wysiadz z auta klawiszem F)
+    mx, mz = wx - 4.6, wz + 8.2
+    machine = Entity(position=(mx, 0, mz), rotation=(0, 18, 0))
+    box((0, 0.95, 0), (1.05, 1.9, 0.62), col=color.rgb32(36, 44, 58), parent=machine)
+    box((0, 1.98, 0), (1.2, 0.16, 0.75), col=color.rgb32(10, 110, 170), parent=machine)
+    screen = plane((0, 1.5, 0.33), (0.78, 0.58), col=color.rgb32(120, 220, 255),
+                   parent=machine, rotation=(0, 0, 0))
+    box((0.34, 0.98, 0.33), (0.3, 0.42, 0.05), col=color.rgb32(16, 18, 22),
+        parent=machine)                                # czytnik karty
+    box((0.34, 1.24, 0.35), (0.34, 0.09, 0.04), col=color.rgb32(60, 220, 120),
+        parent=machine)                                # zielona lampka czytnika
+    box((-0.3, 1.02, 0.33), (0.34, 0.1, 0.05), col=color.black, parent=machine)
+    for i, c in enumerate((color.rgb32(60, 200, 90), color.rgb32(245, 180, 30),
+                           color.rgb32(220, 60, 60))):  # przyciski programów
+        Entity(parent=machine, model="sphere", position=(-0.3 + i * 0.3, 0.72, 0.34),
+               scale=0.17, color=c)
+    box((0, 0.38, 0.33), (0.7, 0.22, 0.05), col=color.rgb32(90, 96, 106),
+        parent=machine)                                # wrzutnia monet
+    wash_machine.update({"root": machine, "screen": screen,
+                         "pos": Vec3(mx, 0, mz)})
 
 
 def build_hazards():
@@ -273,39 +400,67 @@ def build_hazards():
         box((x - rx - 0.6, 2.45, z), (1.5, 0.85, 0.1), col=sign_col)
 
 
+neighbour_actors = []   # drzwi (pivot), postać sąsiada, chmurka — per dom
+NEIGHBOUR_LOOKS = [(color.rgb32(40, 90, 170), color.rgb32(50, 52, 70), color.rgb32(60, 40, 24)),
+                   (color.rgb32(210, 90, 140), color.rgb32(90, 60, 120), color.rgb32(230, 200, 90)),
+                   (color.rgb32(50, 140, 80), color.rgb32(40, 40, 44), color.rgb32(25, 25, 25)),
+                   (color.rgb32(230, 140, 40), color.rgb32(70, 90, 140), color.rgb32(150, 90, 50))]
+
+
+def neighbour_front(i):
+    return -1 if NEIGHBOURS[i][1] > 0 else 1   # dom patrzy na drogę (z=0)
+
+
+def neighbour_door_pos(i):
+    x, z = NEIGHBOURS[i]
+    return Vec3(x - 1.6, 0, z + neighbour_front(i) * 3.56)
+
+
 def build_neighbours():
-    """Domy sąsiadów z podjazdami i markerami — dorabianie pod E."""
+    """Domy sąsiadów: drzwi na zawiasach, sąsiad w środku (wychodzi po
+    zapukaniu), chmurka z tekstem nad głową, podjazd i marker."""
     roofs = [color.rgb32(150, 60, 50), color.rgb32(80, 90, 120),
              color.rgb32(110, 80, 50), color.rgb32(70, 110, 80)]
     walls = [color.rgb32(240, 226, 196), color.rgb32(214, 232, 244),
              color.rgb32(244, 214, 200), color.rgb32(226, 240, 214)]
     for i, (x, z) in enumerate(NEIGHBOURS):
-        front = -1 if z > 0 else 1          # dom patrzy na drogę (z=0)
+        front = neighbour_front(i)
         plane((x, 0.04, z + front * 6.5), (6, 7), texture=asset("concrete.png"),
               texture_scale=(2, 2))          # podjazd
         box((x, 2.4, z), (9, 4.8, 7), col=walls[i % 4], collide=True)
         box((x, 5.6, z), (10, 0.5, 8.4), col=roofs[i % 4], rotation=(0, 0, 0))
         box((x, 6.15, z), (7.5, 0.9, 5.5), col=roofs[i % 4])
-        box((x - 1.6, 1.5, z + front * 3.56), (1.5, 3, 0.12),
-            col=color.rgb32(90, 58, 36))     # drzwi
+        # otwór drzwiowy (ciemny) + drzwi na zawiasach (animacja otwierania)
+        box((x - 1.6, 1.5, z + front * 3.52), (1.6, 3.05, 0.1),
+            col=color.rgb32(28, 22, 18))
+        door_pivot = Entity(position=(x - 2.35, 0, z + front * 3.58))
+        door = box((0.75, 1.5, 0), (1.5, 3, 0.12), col=color.rgb32(110, 66, 38),
+                   parent=door_pivot)
+        box((0.75, 2.15, front * 0.08), (0.9, 0.9, 0.05),
+            col=color.rgb32(150, 205, 240), parent=door_pivot)   # szybka w drzwiach
+        Entity(parent=door_pivot, model="sphere", position=(1.32, 1.45, front * 0.14),
+               scale=0.17, color=color.rgb32(240, 200, 70))      # klamka
         for dx in (1.8, -3.4):
             box((x + dx, 2.9, z + front * 3.56), (1.7, 1.5, 0.12),
                 col=color.rgb32(150, 205, 240))  # okna
         box((x, 3.95, z + front * 3.62), (6.4, 1.15, 0.12),
             texture=asset("sign_neighbour.png"))
-        # sąsiad stoi przy podjeździe
-        px, pz = x + 2.6, z + front * 5.2
-        Entity(model=CYLINDER, position=(px, 0.85, pz), scale=(0.62, 1.7, 0.62),
-               color=random.choice([color.rgb32(40, 90, 170), color.rgb32(180, 60, 60),
-                                    color.rgb32(50, 140, 80)]))
-        Entity(model="sphere", position=(px, 2.05, pz), scale=0.55,
-               color=color.rgb32(242, 198, 160))
-        # marker pracy
+        # sąsiad czeka w domu — wychodzi dopiero po zapukaniu do drzwi
+        shirt, pants, hair = NEIGHBOUR_LOOKS[i % 4]
+        person = make_person(shirt, pants, hair)
+        person["root"].position = Vec3(x - 1.6, 0, z + front * 2.6)
+        person["root"].rotation_y = 0 if front > 0 else 180
+        person["root"].enabled = False
+        bubble = make_bubble()
+        # marker pracy na podjeździe
         Entity(model=CYLINDER, position=(x, 0.1, z + front * 6.5),
                scale=(4.6, 0.16, 4.6), color=color.rgba32(190, 110, 255, 130))
         if i == 0:  # zaspa na podjeździe pierwszego sąsiada (praca: odśnieżanie)
             Entity(model="sphere", position=(x - 1.4, 0.05, z + front * 6.8),
                    scale=(3.6, 1.0, 2.4), color=color.white, texture=asset("snow.png"))
+        neighbour_actors.append({"door_pivot": door_pivot, "door_angle": 0.0,
+                                 "person": person, "bubble": bubble,
+                                 "target": None, "wave_until": 0.0})
 
 
 # ------------------------------------------------------------------ auto Volt S
@@ -372,8 +527,19 @@ class Car:
         for dx in (-0.75, 0.75):
             box((dx, 1.1, -2.25), (0.12, 0.4, 0.3), col=color.rgb32(24, 24, 28),
                 parent=self.gt_spoiler)
+        # drzwi kierowcy na zawiasach (wsiadanie/wysiadanie klawiszem F)
+        self.door_pivot = Entity(parent=self.root, position=(-0.97, 0, 0.72))
+        door_panel = box((0, 0.82, -0.62), (0.07, 0.72, 1.24), col=paint,
+                         parent=self.door_pivot)
+        self.paint_entities.append(door_panel)
+        box((0, 1.28, -0.62), (0.07, 0.34, 1.1), col=color.rgb32(22, 34, 48),
+            parent=self.door_pivot)
+        self.door_target = 0.0
         self.speed = 0.0
         self.heading = 0.0  # stopnie, 0 = +Z
+
+    def open_driver_door(self, open_it=True):
+        self.door_target = -68 if open_it else 0.0
 
     @property
     def position(self):
@@ -450,6 +616,112 @@ police_dir = 1
 police_cooldown = 0.0
 police_alert = 0.0
 
+# postać gracza — wysiada z auta klawiszem F przy myjni i sąsiadach,
+# chodzi pieszo WASD, puka do drzwi i pracuje narzędziami przy aucie
+player = make_person(color.rgb32(245, 180, 20), color.rgb32(40, 70, 140),
+                     color.rgb32(30, 30, 34))
+player["root"].enabled = False
+on_foot = False
+player_heading = 0.0
+# narzędzie w prawej ręce gracza (widoczne podczas animacji czynności)
+tool_holder = Entity(parent=player["arm_r"], position=(0, -0.72, 0.12))
+tool_models = {}
+
+
+def _tool_model(name, build):
+    root = Entity(parent=tool_holder, enabled=False)
+    build(root)
+    tool_models[name] = root
+    return root
+
+
+def _build_tools():
+    steel, dark, wood = (color.rgb32(190, 195, 205), color.rgb32(50, 52, 58),
+                         color.rgb32(150, 104, 62))
+    _tool_model("mlotek", lambda r: (box((0, 0.28, 0), (0.09, 0.62, 0.09), col=wood, parent=r),
+                                     box((0, 0.62, 0), (0.42, 0.18, 0.18), col=steel, parent=r)))
+    _tool_model("srubokret", lambda r: (box((0, 0.14, 0), (0.13, 0.3, 0.13), col=color.red, parent=r),
+                                        box((0, 0.48, 0), (0.05, 0.42, 0.05), col=steel, parent=r)))
+    _tool_model("klucze", lambda r: (box((0, 0.3, 0), (0.09, 0.62, 0.05), col=steel, parent=r),
+                                     Entity(parent=r, model="sphere", position=(0, 0.66, 0),
+                                            scale=0.24, color=steel)))
+    _tool_model("klucz_do_kol", lambda r: (box((0, 0.3, 0), (0.08, 0.66, 0.08), col=dark, parent=r),
+                                           box((0, 0.3, 0), (0.66, 0.08, 0.08), col=dark, parent=r)))
+    _tool_model("wiertarka", lambda r: (box((0, 0.3, 0.12), (0.2, 0.24, 0.55),
+                                            col=color.rgb32(20, 130, 90), parent=r),
+                                        box((0, 0.3, 0.52), (0.05, 0.05, 0.3), col=steel, parent=r),
+                                        box((0, 0.05, 0), (0.16, 0.3, 0.2), col=dark, parent=r)))
+    _tool_model("szczypce", lambda r: (box((-0.07, 0.3, 0), (0.07, 0.55, 0.05), col=steel,
+                                           parent=r, rotation=(0, 0, 10)),
+                                       box((0.07, 0.3, 0), (0.07, 0.55, 0.05), col=steel,
+                                           parent=r, rotation=(0, 0, -10))))
+    _tool_model("poziomica", lambda r: (box((0, 0.25, 0), (0.85, 0.13, 0.06),
+                                            col=color.rgb32(245, 200, 30), parent=r),
+                                        box((0, 0.25, 0.04), (0.2, 0.07, 0.02),
+                                            col=color.rgb32(90, 220, 120), parent=r)))
+    _tool_model("tasma", lambda r: (box((0, 0.12, 0), (0.26, 0.26, 0.14),
+                                        col=color.rgb32(245, 200, 30), parent=r),
+                                    box((0.45, 0.2, 0), (0.7, 0.04, 0.09),
+                                        col=color.rgb32(250, 240, 180), parent=r)))
+    _tool_model("kable", lambda r: (box((0, 0.25, 0.1), (0.07, 0.5, 0.07), col=color.red, parent=r),
+                                    box((0.14, 0.25, 0.1), (0.07, 0.5, 0.07), col=color.black, parent=r)))
+    _tool_model("tester", lambda r: (box((0, 0.22, 0), (0.24, 0.42, 0.1),
+                                         col=color.rgb32(245, 140, 20), parent=r),
+                                     box((0, 0.32, 0.06), (0.16, 0.14, 0.02),
+                                         col=color.rgb32(120, 255, 160), parent=r)))
+    for name, blade in (("lopata_snieg", color.rgb32(40, 110, 220)),
+                        ("szpadel", steel)):
+        _tool_model(name, lambda r, blade=blade: (
+            box((0, 0.45, 0), (0.08, 0.95, 0.08), col=wood, parent=r),
+            box((0, 1.05, 0.03), (0.46, 0.42, 0.05), col=blade, parent=r)))
+    _tool_model("gabka", lambda r: box((0, 0.14, 0.08), (0.34, 0.2, 0.26),
+                                       col=color.rgb32(250, 220, 80), parent=r))
+    _tool_model("karta", lambda r: box((0, 0.16, 0.05), (0.34, 0.22, 0.03),
+                                       col=color.rgb32(30, 90, 200), parent=r))
+    _tool_model("lewarek", lambda r: (box((0, 0.35, 0), (0.08, 0.75, 0.08), col=steel,
+                                          parent=r, rotation=(18, 0, 0)),))
+
+
+_build_tools()
+
+
+def show_tool(name):
+    for key, model in tool_models.items():
+        model.enabled = key == name
+
+
+# piana na aucie podczas mycia + iskry/opiłki przy pracy narzędziami
+foam = Entity(parent=car.root, enabled=False)
+for _ in range(26):
+    Entity(parent=foam, model="sphere",
+           position=(random.uniform(-0.85, 0.85), random.uniform(0.75, 1.65),
+                     random.uniform(-2.2, 2.2)),
+           scale=random.uniform(0.28, 0.55), color=color.white)
+sparks = []
+for _ in range(14):
+    s = box((0, -5, 0), (0.07, 0.07, 0.07), col=color.rgb32(255, 200, 60))
+    s.enabled = False
+    sparks.append({"e": s, "vel": Vec3(0, 0, 0), "life": 0.0})
+
+
+def burst_sparks(pos, col=color.rgb32(255, 200, 60)):
+    for s in sparks:
+        s["e"].enabled = True
+        s["e"].position = Vec3(pos.x, pos.y, pos.z)
+        s["e"].color = col
+        s["vel"] = Vec3(random.uniform(-2.2, 2.2), random.uniform(1.5, 3.6),
+                        random.uniform(-2.2, 2.2))
+        s["life"] = random.uniform(0.35, 0.6)
+
+
+def play_sound(name):
+    try:
+        if (BASE / "assets" / name).exists():
+            Audio(f"assets/{name}", autoplay=True, volume=0.8)
+    except Exception:
+        pass
+
+
 # markery celu / punktów pracy
 target_marker = Entity(model=CYLINDER, scale=(3.4, 6, 3.4),
                        color=color.rgba32(255, 210, 40, 70), y=3)
@@ -478,14 +750,24 @@ def ui_text(txt, pos, scale=1.0, col=color.white, origin=(-0.5, 0.5), wrap=0):
 hud_money = ui_text("", (-0.86, 0.47), 1.25, color.yellow)
 hud_objective = ui_text("", (-0.86, 0.415), 0.95, color.white, wrap=62)
 hud_controls = ui_text(
-    "WASD: jazda • Spacja: hamulec • E: sklep/garaż/montaż/sąsiad/myjnia • "
-    "J: dostawa (+150 zł) • H: pomoc drogowa • C: auto (garaż) • R: garaż • Esc: wyjście",
+    "WASD: jazda/chodzenie • F: wysiądź/wsiądź (myjnia, sąsiedzi) • "
+    "E: sklep/garaż/montaż/zapukaj do drzwi/automat myjni • "
+    "J: dostawa • H: pomoc drogowa • C: auto (garaż) • R: garaż • Esc: wyjście",
     (-0.86, -0.47), 0.72, color.rgb32(230, 238, 248))
 hud_message = ui_text("", (-0.86, -0.34), 1.0, color.rgb32(255, 236, 160), wrap=70)
 hud_arrow = Text(text="", parent=camera.ui, position=(0, 0.34), scale=2.6,
                  color=color.yellow, origin=(0, 0))
 hud_prompt = ui_text("", (-0.86, -0.27), 1.1, color.green)
 hud_speed = ui_text("", (0.60, -0.40), 1.35, color.white)
+# pasek postępu czynności (montaż, praca, kopanie, mycie, płatność kartą)
+progress_bg = Entity(parent=camera.ui, model="quad", position=(0, -0.20),
+                     scale=(0.46, 0.045), color=color.rgba32(20, 24, 34, 220),
+                     enabled=False)
+progress_fill = Entity(parent=camera.ui, model="quad", position=(-0.225, -0.20),
+                       scale=(0.01, 0.032), color=color.rgb32(80, 220, 110),
+                       enabled=False)
+progress_label = Text(text="", parent=camera.ui, position=(0, -0.145), scale=1.05,
+                      color=color.white, origin=(0, 0), background=True)
 # minimapa
 map_bg = Entity(parent=camera.ui, model="quad", position=(0.76, 0.36),
                 scale=(0.2, 0.2), color=color.rgba32(18, 28, 40, 205))
@@ -581,6 +863,218 @@ def choose_task(tid):
     if ok:
         persist()
     refresh_hud(); refresh_task_buttons()
+
+
+
+# ------------------------------------------------- animacje czynności
+# Każda czynność ma widoczną animację i pasek postępu: montaż narzędziami,
+# praca u sąsiada, kopanie łopatą, pukanie, płatność kartą, mycie auta,
+# wsiadanie/wysiadanie, stawianie stołu, podnoszenie części.
+action_anim = None   # {"kind","tool","t","dur","label","on_done","hit_done"}
+
+
+def start_action(kind, tool, label, duration, on_done):
+    global action_anim
+    if action_anim:
+        return False
+    action_anim = {"kind": kind, "tool": tool, "t": 0.0, "dur": duration,
+                   "label": label, "on_done": on_done, "hit_done": set()}
+    show_tool(tool)
+    progress_bg.enabled = progress_fill.enabled = True
+    progress_label.text = label
+    return True
+
+
+def _action_pose(kind, tool, phase, t):
+    """Pozycja prawej ręki gracza per narzędzie/czynność (phase 0..1)."""
+    arm = player["arm_r"]
+    arm.rotation_z = 0
+    player["root"].rotation_x = 0
+    if tool == "mlotek":            # zamach i uderzenie młotkiem
+        arm.rotation_x = -35 - 85 * abs(math.sin(phase * math.pi * 3))
+    elif tool == "srubokret":       # obracanie śrubokręta
+        arm.rotation_x = -72
+        arm.rotation_z = math.sin(t * 14) * 26
+    elif tool == "klucze":          # dokręcanie ruchem wahadłowym
+        arm.rotation_x = -68 + math.sin(t * 6.5) * 30
+    elif tool == "klucz_do_kol":    # kręcenie kluczem do kół
+        arm.rotation_x = -70 + math.sin(t * 9) * 38
+        arm.rotation_z = math.cos(t * 9) * 24
+    elif tool == "wiertarka":       # wibracje wiertarki
+        arm.rotation_x = -78 + random.uniform(-4, 4)
+        arm.rotation_z = random.uniform(-4, 4)
+    elif tool == "lewarek":         # pompowanie lewarka
+        arm.rotation_x = -30 - 55 * abs(math.sin(phase * math.pi * 4))
+        player["root"].rotation_x = 8 * abs(math.sin(phase * math.pi * 4))
+    elif tool == "szczypce":        # zaciskanie szczypiec
+        arm.rotation_x = -66
+        arm.rotation_z = math.sin(t * 10) * 13
+    elif tool == "poziomica":       # przykładanie poziomicy (spokojnie)
+        arm.rotation_x = -82
+        arm.rotation_z = math.sin(t * 2.2) * 4
+    elif tool in ("lopata_snieg", "szpadel"):   # kopanie / odśnieżanie
+        arm.rotation_x = -25 - 62 * abs(math.sin(phase * math.pi * 3))
+        player["root"].rotation_x = 14 * abs(math.sin(phase * math.pi * 3))
+    elif tool == "gabka":           # mycie auta gąbką na boki
+        arm.rotation_x = -70
+        arm.rotation_z = math.sin(t * 8) * 34
+    elif tool == "karta":           # ręka z kartą do automatu
+        arm.rotation_x = -88
+    elif kind == "pukanie":         # pukanie ręką do drzwi
+        arm.rotation_x = -78 - 22 * abs(math.sin(phase * math.pi * 3))
+    elif tool == "tasma":
+        arm.rotation_x = -80
+    elif tool == "kable":
+        arm.rotation_x = -70 + math.sin(t * 5) * 12
+    elif tool == "tester":
+        arm.rotation_x = -74
+    else:
+        arm.rotation_x = -60 + math.sin(t * 7) * 18
+
+
+def update_action(dt):
+    global action_anim
+    # iskry / opiłki zawsze aktualizujemy
+    for s in sparks:
+        if s["life"] > 0:
+            s["life"] -= dt
+            s["vel"].y -= 9.5 * dt
+            s["e"].position += s["vel"] * dt
+            if s["life"] <= 0:
+                s["e"].enabled = False
+    if not action_anim:
+        return
+    a = action_anim
+    a["t"] += dt
+    phase = min(1.0, a["t"] / a["dur"])
+    progress_fill.scale_x = max(0.01, 0.45 * phase)
+    progress_fill.x = -0.225 + 0.225 * phase
+    _action_pose(a["kind"], a["tool"], phase, a["t"])
+    # efekty w momentach uderzeń / pracy narzędzia
+    hits = {"mlotek": 3, "lopata_snieg": 3, "szpadel": 3, "lewarek": 4,
+            "pukanie": 3}
+    for k in range(1, hits.get(a["tool"] or a["kind"], 0) + 1):
+        if phase >= k / (hits.get(a["tool"] or a["kind"], 1) + 0.5) \
+                and k not in a["hit_done"]:
+            a["hit_done"].add(k)
+            fwd = Vec3(math.sin(math.radians(player_heading)), 0,
+                       math.cos(math.radians(player_heading)))
+            at = player["root"].position + fwd * 0.85 + Vec3(0, 0.85, 0)
+            if a["tool"] == "mlotek":
+                burst_sparks(at)
+                play_sound("knock.wav")
+            elif a["tool"] in ("lopata_snieg", "szpadel"):
+                burst_sparks(at, color.white if a["tool"] == "lopata_snieg"
+                             else color.rgb32(120, 90, 55))
+    if a["tool"] == "wiertarka" and random.random() < 0.55:
+        fwd = Vec3(math.sin(math.radians(player_heading)), 0,
+                   math.cos(math.radians(player_heading)))
+        burst_sparks(player["root"].position + fwd * 0.9 + Vec3(0, 0.9, 0),
+                     color.rgb32(200, 205, 215))
+    if a["tool"] == "lewarek":      # auto naprawdę się podnosi na lewarku
+        car.root.y = 0.34 * phase
+    if phase >= 1.0:
+        done = a["on_done"]
+        action_anim = None
+        progress_bg.enabled = progress_fill.enabled = False
+        progress_label.text = ""
+        show_tool(None)
+        player["arm_r"].rotation_x = 0
+        player["arm_r"].rotation_z = 0
+        player["root"].rotation_x = 0
+        if done:
+            done()
+
+
+# ------------------------------------------------- tryb pieszy (F)
+def player_forward():
+    r = math.radians(player_heading)
+    return Vec3(math.sin(r), 0, math.cos(r))
+
+
+def face_player_towards(pos):
+    global player_heading
+    d = pos - player["root"].position
+    if abs(d.x) + abs(d.z) > 0.01:
+        player_heading = math.degrees(math.atan2(d.x, d.z))
+        player["root"].rotation_y = player_heading
+
+
+def exit_car(place=None, heading=None):
+    """Wysiadanie z auta: drzwi kierowcy się otwierają, postać wstaje
+    obok auta (animacja z paskiem postępu, bez teleportu)."""
+    global on_foot, player_heading
+    if on_foot:
+        return
+    car.speed = 0
+    side = Vec3(math.cos(math.radians(car.heading)), 0,
+                -math.sin(math.radians(car.heading)))
+    spot = place or (car.position - side * 2.1)
+    player["root"].position = Vec3(car.position.x, 0.25, car.position.z)
+    player["root"].enabled = True
+    player_heading = heading if heading is not None else car.heading - 90
+    player["root"].rotation_y = player_heading
+    on_foot = True
+    car.open_driver_door(True)
+    start_pos = Vec3(player["root"].position.x, 0, player["root"].position.z)
+
+    def step_out():
+        car.open_driver_door(False)
+        show_message("Wysiadłeś z auta. Chodzisz WASD, wsiadasz z powrotem F "
+                     "przy aucie.", 4)
+
+    def move_out():
+        # postać przesuwa się z fotela na zewnątrz i wstaje
+        player["root"].position = spot
+        player["root"].y = 0
+        start_action("wysiadanie", None, "Wysiadasz z auta...", 0.7, step_out)
+
+    start_action("wysiadanie", None, "Otwierasz drzwi auta...", 0.7, move_out)
+
+
+def enter_car():
+    """Wsiadanie do auta: drzwi się otwierają, postać siada, drzwi zamyka."""
+    global on_foot
+    if not on_foot or action_anim:
+        return
+    if dist2d(player["root"].position, car.position) > 4.5:
+        show_message("Podejdź bliżej auta, żeby wsiąść (F).", 3.5)
+        return
+    face_player_towards(car.position)
+    car.open_driver_door(True)
+
+    def sit():
+        player["root"].position = Vec3(car.position.x, 0.25, car.position.z)
+        start_action("wsiadanie", None, "Siadasz za kierownicą...", 0.7, finish)
+
+    def finish():
+        car.open_driver_door(False)
+        player["root"].enabled = False
+        globals()["on_foot"] = False
+        show_message("Jesteś w aucie. Jedziesz WASD.", 3)
+
+    start_action("wsiadanie", None, "Otwierasz drzwi auta...", 0.7, sit)
+
+
+def near_on_foot_zone():
+    return (near_car_wash() or near_neighbour() is not None
+            or state.stuck_kind or near_garage())
+
+
+def toggle_foot():
+    if action_anim or (visit and visit.busy):
+        show_message("Chwileczkę, dokończ najpierw to, co robisz.", 3)
+        return
+    if on_foot:
+        enter_car()
+        return
+    if abs(car.speed) > 1.5:
+        show_message("Najpierw zatrzymaj auto, potem wysiadaj (F).", 3.5)
+        return
+    if not near_on_foot_zone():
+        show_message("Wysiąść możesz przy myjni, domu sąsiada albo w garażu (F).", 4)
+        return
+    exit_car()
 
 
 # ------------------------------------------------------------------ sklep
@@ -715,6 +1209,26 @@ def shop_buy(action):
     refresh_hud(); rebuild_shop(); refresh_task_buttons()
 
 
+part_crate = box((0, -5, 0), (1.5, 1.1, 1.5), col=color.rgb32(170, 124, 74))
+box((0, 0.58, 0), (1.56, 0.12, 1.56), col=color.rgb32(130, 92, 52), parent=part_crate)
+part_crate.enabled = False
+
+
+def place_player_beside_car():
+    """Postać gracza staje obok auta (montaż, kopanie, praca) — bez teleportu
+    auta; gracz wychodzi z auta, jeśli jeszcze w nim siedział."""
+    global on_foot, player_heading
+    side = Vec3(math.cos(math.radians(car.heading)), 0,
+                -math.sin(math.radians(car.heading)))
+    spot = car.position - side * 2.3 + car.forward() * 0.6
+    if not on_foot:
+        on_foot = True
+        player["root"].enabled = True
+        car.speed = 0
+    player["root"].position = Vec3(spot.x, 0, spot.z)
+    face_player_towards(car.position)
+
+
 # ------------------------------------------------------------------ montaż (narzędzia IRL)
 install_buttons = []
 TOOL_SHORT = {"srubokret": "Śrubokręt", "klucze": "Klucze", "lewarek": "Lewarek",
@@ -745,6 +1259,19 @@ def open_install():
     car.heading = 90
     car.speed = 0
     car.sync()
+    # gracz wysiada i podnosi skrzynię z częścią przy aucie (animacja)
+    place_player_beside_car()
+    part_crate.position = Vec3(GARAGE.x + 3.4, 0.55, GARAGE.z + 3.6)
+    part_crate.enabled = True
+    face_player_towards(part_crate.position)
+    def lifted():
+        part_crate.position = Vec3(GARAGE.x + 1.2, 0.55, GARAGE.z + 3.2)
+        face_player_towards(car.position)
+        show_message("Część podniesiona i postawiona przy aucie. "
+                     "Wybierz narzędzie i kliknij ELEMENT AUTA.", 5)
+    start_action("podnoszenie", None,
+                 f"Podnosisz część: {TASKS[state.current_task]['part']}...",
+                 1.5, lifted)
     rebuild_install()
     refresh_task_buttons()
 
@@ -806,12 +1333,42 @@ def select_tool(tid):
 
 
 def install_click_element():
+    if action_anim:
+        show_message("Poczekaj, aż skończysz tę czynność...", 2.5)
+        return
     if not selected_tool:
         show_message("Najpierw wybierz narzędzie z paska na dole!", 4)
         return
-    ok, msg = state.install_click(selected_tool)
+    steps = TASKS[state.current_task]["steps"]
+    need_tool, need_desc = steps[min(state.install_step, len(steps) - 1)]
+    if selected_tool != need_tool:
+        ok, msg = state.install_click(selected_tool)   # komunikat co trzeba
+        show_message(msg, 6)
+        refresh_hud()
+        return
+    # dobre narzędzie: animacja pracy przy aucie, etap zaliczony po niej
+    place_player_beside_car()
+    face_player_towards(car.position)
+    tool = selected_tool
+    label = {"mlotek": "Uderzasz młotkiem!", "srubokret": "Kręcisz śrubokrętem...",
+             "klucze": "Dokręcasz kluczami...", "wiertarka": "Wiercisz wiertarką!",
+             "lewarek": "Pompujesz lewarek — auto się podnosi!",
+             "klucz_do_kol": "Kręcisz kluczem do kół...",
+             "szczypce": "Zaciskasz szczypce...", "poziomica": "Przykładasz poziomicę...",
+             "tasma": "Odmierzasz taśmą...", "kable": "Podłączasz kable...",
+             "tester": "Sprawdzasz testerem..."}.get(tool, "Pracujesz przy aucie...")
+    if tool == "tester":
+        play_sound("beep.wav")
+    start_action("montaz", tool, label, 1.7,
+                 lambda: finish_install_step(tool))
+
+
+def finish_install_step(tool):
+    ok, msg = state.install_click(tool)
     show_message(msg, 6)
     if state.phase == "work":  # montaż skończony
+        part_crate.enabled = False
+        car.root.y = 0
         close_install()
         car.show_part(state.installed_part)
         for pile in snow_piles:
@@ -828,6 +1385,10 @@ neighbour_buttons = []
 neighbour_open = None        # indeks domu sąsiada z otwartym menu
 active_neighbour_job = None  # {"job": id, "house": i, "clicks": n, "stage": str}
 neighbour_cooldown = {}      # indeks domu -> sekundy do następnej pracy
+visit = None                 # NeighbourVisit: pukanie/drzwi/rozmowa/oględziny
+visit_house = None
+visit_after_knock = "menu"   # menu / finish_job
+inspection_info = None
 
 
 def neighbour_pos(i):
@@ -847,12 +1408,14 @@ def offered_job(i):
     return ids[(i + state.neighbour_jobs_done) % len(ids)]
 
 
-def close_neighbour():
+def close_neighbour(send_home=True):
     global neighbour_open
     neighbour_open = None
     for b in neighbour_buttons:
         b.enabled = False
     neighbour_buttons.clear()
+    if send_home and visit and visit.stage in ("talking", "watching"):
+        visit.go_home("Do zobaczenia! Wpadnij jeszcze kiedyś.")
     refresh_task_buttons()
 
 
@@ -920,7 +1483,12 @@ def accept_neighbour_job(i, job_id):
     job = NEIGHBOUR_JOBS[job_id]
     active_neighbour_job = {"job": job_id, "house": i, "clicks": 0,
                             "stage": "shop" if job_id == "zakupy" else "work"}
-    close_neighbour()
+    close_neighbour(send_home=False)
+    if visit:
+        if job_id == "zakupy":
+            visit.go_home("Czekam na zakupy, wracaj szybko!")
+        else:
+            visit.watch_job(f"Powodzenia! {job['name']} — będę patrzeć.")
     if job_id == "zakupy":
         show_message("Praca u sąsiada: jedź do sklepu po zakupy (zielony punkt), "
                      "potem wróć do sąsiada.", 6)
@@ -929,33 +1497,78 @@ def accept_neighbour_job(i, job_id):
     refresh_hud()
 
 
+def start_knock(i, after="menu"):
+    """Pukanie do drzwi sąsiada (pieszo): ręka puka, słychać puk-puk,
+    drzwi się otwierają, sąsiad wychodzi i macha, chmurka nad głową."""
+    global visit, visit_house, visit_after_knock
+    if visit and visit.stage != "idle":
+        show_message("Sąsiad już wychodzi, chwileczkę...", 3)
+        return
+    visit = NeighbourVisit(i)
+    visit_house = i
+    visit_after_knock = after
+    door = neighbour_door_pos(i)
+    face_player_towards(door)
+    play_sound("knock.wav")
+    visit.knock()
+    show_message("Puk, puk! Pukasz do drzwi sąsiada...", 3.5)
+    start_action("pukanie", None, "Pukasz do drzwi: puk, puk!", 1.5, None)
+
+
 def neighbour_interact(i):
-    """E przy domu sąsiada: postęp aktywnej pracy albo menu pracy."""
+    """E pieszo przy drzwiach sąsiada: pukanie, praca albo menu."""
     global active_neighbour_job
+    if action_anim or (visit and visit.busy):
+        show_message("Chwileczkę, sąsiad już idzie...", 2.5)
+        return
     job = active_neighbour_job
     if job and job["house"] == i:
         if job["stage"] == "shop":
             show_message("Najpierw jedź do sklepu po zakupy sąsiada!", 4)
             return
         if job["stage"] == "return":
-            finish_neighbour_job()
+            if visit and visit.stage in ("talking", "watching"):
+                finish_neighbour_job()
+            else:
+                start_knock(i, after="finish_job")
             return
-        job["clicks"] += 1
-        total = NEIGHBOUR_JOBS[job["job"]]["clicks"]
-        steps = {"snieg_podjazd": "Odśnieżasz podjazd łopatą",
-                 "mycie": "Myjesz auto sąsiada",
-                 "kolo": ["Podnosisz auto lewarkiem", "Odkręcasz koło kluczem do kół",
-                          "Zakładasz koło i dokręcasz na krzyż"][min(job["clicks"] - 1, 2)]}
-        label = steps.get(job["job"], "Pracujesz")
-        if job["clicks"] >= total:
-            finish_neighbour_job()
-        else:
-            show_message(f"{label}... {job['clicks']}/{total}", 3.5)
+        # praca przy domu: animacja narzędziem, klik zaliczony po niej
+        tool = {"snieg_podjazd": "lopata_snieg", "mycie": "gabka",
+                "kolo": ["lewarek", "klucz_do_kol", "klucz_do_kol"][
+                    min(job["clicks"], 2)]}.get(job["job"], "gabka")
+        label = {"lopata_snieg": "Odśnieżasz podjazd łopatą...",
+                 "gabka": "Myjesz auto sąsiada gąbką...",
+                 "lewarek": "Podnosisz auto sąsiada lewarkiem...",
+                 "klucz_do_kol": "Kręcisz kluczem do kół..."}[tool]
+        face_player_towards(neighbour_pos(i))
+        start_action("praca_sasiad", tool, label, 1.6,
+                     lambda: neighbour_work_click(i))
         return
     if neighbour_open is not None:
         close_neighbour()
-    else:
+    elif visit and visit.stage in ("talking", "watching"):
         open_neighbour(i)
+    else:
+        start_knock(i, after="menu")
+
+
+def neighbour_work_click(i):
+    job = active_neighbour_job
+    if not job:
+        return
+    job["clicks"] += 1
+    total = NEIGHBOUR_JOBS[job["job"]]["clicks"]
+    steps = {"snieg_podjazd": "Odśnieżasz podjazd łopatą",
+             "mycie": "Myjesz auto sąsiada",
+             "kolo": ["Podnosisz auto lewarkiem", "Odkręcasz koło kluczem do kół",
+                      "Zakładasz koło i dokręcasz na krzyż"][min(job["clicks"] - 1, 2)]}
+    label = steps.get(job["job"], "Pracujesz")
+    if visit:
+        visit.say(f"Ładnie idzie! {label}... {job['clicks']}/{total}")
+    if job["clicks"] >= total:
+        finish_neighbour_job()
+    else:
+        show_message(f"{label}... {job['clicks']}/{total} (E jeszcze raz)", 3.5)
 
 
 def finish_neighbour_job():
@@ -965,30 +1578,151 @@ def finish_neighbour_job():
     neighbour_cooldown[job["house"]] = 45  # sąsiad odpoczywa, inni mają prace
     ok, msg = state.do_neighbour_job(job["job"])
     show_message(msg + " U innych sąsiadów też jest praca!", 6)
+    if visit:
+        visit.say(f"Dziękuję! Masz tu {NEIGHBOUR_JOBS[job['job']]['pay']} zł. "
+                  "Do zobaczenia!")
+        invoke(lambda: visit and visit.go_home(
+            "Do zobaczenia! Wpadnij jeszcze kiedyś."), delay=2.6)
     if ok:
         persist()
     refresh_hud(); refresh_task_buttons()
 
+
 def show_car_to_neighbour(i):
-    """Sąsiad ogląda auto krok po kroku; kupuje tylko, jak wszystko pasuje."""
+    """Sąsiad chodzi wokół auta i ogląda je, chmurka z komentarzem:
+    powitanie, co lubi, odmowa z powodem albo kupno."""
+    global inspection_info
     info = state.inspect_car(i)
-    close_neighbour()
-    steps = info["messages"]
-    for n, step in enumerate(steps):
-        invoke(show_message, step, 4.5, delay=n * 2.2)
+    inspection_info = info
+    close_neighbour(send_home=False)
+    pref = NEIGHBOUR_PREFS[i]
+    lines = [f"Oglądam twoje auto... {CARS[state.current_car]['name']}, "
+             f"kolor {CAR_COLORS[state.car_color]['name']}."]
+    lines += info["likes"]
+    lines += info["reasons"]
+    lines.append(f"Cena {info['price']} zł, mój budżet {pref['budget']} zł.")
     if info["will_buy"]:
-        def do_sale():
-            ok, msg = state.sell_car_to_neighbour(i)
-            show_message(msg, 9)
-            if ok:
-                persist()
-            refresh_hud(); refresh_task_buttons()
-        invoke(do_sale, delay=len(steps) * 2.2)
+        lines.append(f"Podoba mi się! Kupuję za {info['price']} zł!")
     else:
-        invoke(show_message,
-               "Popraw to, co sąsiadowi się nie podoba (myjnia/zestaw do mycia, "
-               "lakierowanie i ulepszenia w sklepie) i pokaż auto jeszcze raz!",
-               7, delay=len(steps) * 2.2)
+        lines.append("Nie kupuję. Popraw to i pokaż mi auto jeszcze raz!")
+    if visit:
+        visit.start_inspection(lines)
+    show_message(f"{pref['name']} chodzi wokół auta i ogląda je — "
+                 "czytaj chmurkę nad jego głową.", 5)
+
+
+def finish_inspection():
+    """Po oględzinach: kupno (sąsiad dziękuje i wraca) albo odmowa (menu)."""
+    info, i = inspection_info, visit_house
+    if not info or i is None:
+        return
+    if info["will_buy"]:
+        ok, msg = state.sell_car_to_neighbour(i)
+        show_message(msg, 9)
+        if visit:
+            visit.say("Dziękuję! Auto jest super. Do zobaczenia!")
+            invoke(lambda: visit and visit.go_home("Do zobaczenia!"), delay=2.8)
+        if ok:
+            persist()
+        refresh_hud(); refresh_task_buttons()
+    else:
+        if visit:
+            visit.say("Popraw to, co mi się nie podoba, i pokaż auto jeszcze raz!")
+        show_message("Popraw to, co sąsiadowi się nie podoba (myjnia, "
+                     "lakierowanie i ulepszenia w sklepie) i pokaż auto "
+                     "jeszcze raz!", 7)
+        open_neighbour(i)
+
+
+def neighbour_walk_target(i):
+    """Dokąd idzie sąsiad: do gracza, wokół auta albo z powrotem do drzwi."""
+    actor = neighbour_actors[i]
+    if not visit:
+        return None
+    if visit.stage == "coming_out":
+        # staje przed drzwiami, naprzeciw gracza
+        door = neighbour_door_pos(i)
+        return Vec3(door.x + 1.2, 0, door.z + neighbour_front(i) * 2.6)
+    if visit.stage == "inspecting":
+        # chodzi wokół auta: róg auta zależy od etapu oględzin
+        corners = [(2.6, 2.6), (-2.6, 2.6), (-2.6, -2.6), (2.6, -2.6),
+                   (3.0, 0), (-3.0, 0)]
+        dx, dz = corners[visit.inspection_index % len(corners)]
+        return Vec3(car.position.x + dx, 0, car.position.z + dz)
+    if visit.stage == "returning":
+        door = neighbour_door_pos(i)
+        return Vec3(door.x, 0, door.z - neighbour_front(i) * 0.9)
+    return None
+
+
+def update_visit(dt, t_now):
+    """Animacja wizyty: drzwi, wychodzenie, machanie, chmurka, powrót."""
+    if not visit or visit_house is None:
+        return
+    i = visit_house
+    actor = neighbour_actors[i]
+    person, bubble = actor["person"], actor["bubble"]
+    changed = visit.update(dt)
+    # drzwi domu otwierają się / zamykają płynnie
+    door_open = visit.stage in ("door_opening", "coming_out", "talking",
+                                "watching", "inspecting", "returning")
+    target_angle = -105 * neighbour_front(i) if door_open else 0.0
+    actor["door_angle"] += (target_angle - actor["door_angle"]) * min(1, dt * 3.5)
+    actor["door_pivot"].rotation_y = actor["door_angle"]
+    if changed == "coming_out":
+        person["root"].enabled = True
+        door = neighbour_door_pos(i)
+        person["root"].position = Vec3(door.x, 0, door.z - neighbour_front(i) * 0.8)
+        actor["wave_until"] = t_now + 3.2
+    if changed == "talking" and visit_after_knock == "menu" \
+            and neighbour_open is None and not inspection_info:
+        open_neighbour(i)
+    elif changed == "talking" and visit_after_knock == "finish_job":
+        visit_after_knock_done()
+    elif changed == "talking" and inspection_info:
+        finish_inspection()
+        globals()["inspection_info"] = None
+    if changed == "idle":
+        person["root"].enabled = False
+        set_bubble(bubble, "")
+        globals()["visit"] = None
+        globals()["visit_house"] = None
+        return
+    # chodzenie sąsiada do celu
+    target = neighbour_walk_target(i)
+    walking = False
+    if target is not None and person["root"].enabled:
+        d = target - person["root"].position
+        d.y = 0
+        dist = d.length()
+        if dist > 0.25:
+            step = min(dist, 2.6 * dt)
+            person["root"].position += d.normalized() * step
+            person["root"].rotation_y = math.degrees(math.atan2(d.x, d.z))
+            walking = True
+        elif visit.stage in ("talking", "watching"):
+            face = player["root"].position if on_foot else car.position
+            d2 = face - person["root"].position
+            person["root"].rotation_y = math.degrees(math.atan2(d2.x, d2.z))
+    animate_person(person, t_now, walking=walking,
+                   wave=t_now < actor["wave_until"])
+    # chmurka nad głową sąsiada (billboard do kamery)
+    if person["root"].enabled:
+        bubble["root"].position = person["root"].position + Vec3(0, 3.15, 0)
+        bubble["root"].look_at(camera.position)
+        set_bubble(bubble, visit.line)
+    elif visit.stage == "knocking":
+        door = neighbour_door_pos(i)
+        bubble["root"].position = Vec3(door.x, 3.4, door.z + neighbour_front(i) * 0.6)
+        bubble["root"].look_at(camera.position)
+        set_bubble(bubble, visit.line)
+
+
+def visit_after_knock_done():
+    global visit_after_knock
+    visit_after_knock = "menu"
+    if active_neighbour_job and active_neighbour_job["stage"] == "return":
+        finish_neighbour_job()
 
 
 # ------------------------------------------------------------------ myjnia
@@ -1005,47 +1739,142 @@ def close_wash():
     refresh_task_buttons()
 
 
+wash_program = None   # wybrany program w automacie: False/True (premium)
+
+
 def open_wash():
-    global wash_open
+    """Automat płatniczy myjni: najpierw program, potem płatność."""
+    global wash_open, wash_program
     close_shop(); close_install(); close_neighbour()
     wash_open = True
+    wash_program = None
     refresh_task_buttons()
+    rebuild_wash()
+
+
+def rebuild_wash():
     for b in wash_buttons:
         b.enabled = False
     wash_buttons.clear()
+    if not wash_open:
+        return
     clean = "BRUDNE" if state.car_dirty else "czyste"
-    title = Button(text=f"MYJNIA SAMOCHODOWA   auto: {clean}   kasa: {state.money} zł",
-                   scale=(0.56, 0.06), position=(0, 0.32),
-                   color=color.rgb32(10, 110, 170), text_color=color.white)
-    wash_buttons.append(title)
-    for label, premium, y in (
-            (f"Program podstawowy — {CAR_WASH_PRICE} zł (piana i szczotki)", False, 0.24),
-            (f"Program PREMIUM z woskiem — {CAR_WASH_PREMIUM_PRICE} zł "
-             "(auto dłużej czyste)", True, 0.17)):
-        b = Button(text=label, scale=(0.56, 0.06), position=(0, y),
-                   color=color.rgb32(24, 130, 190), text_color=color.white,
-                   on_click=lambda premium=premium: do_car_wash(premium))
-        wash_buttons.append(b)
-    b2 = Button(text="Zamknij (E)", scale=(0.56, 0.05), position=(0, 0.10),
+    if wash_program is None:
+        title = Button(text=f"AUTOMAT MYJNI   auto: {clean}   kasa: {state.money} zł\n"
+                            "Wybierz program mycia:",
+                       scale=(0.56, 0.085), position=(0, 0.32),
+                       color=color.rgb32(10, 110, 170), text_color=color.white)
+        wash_buttons.append(title)
+        for label, premium, y in (
+                (f"Program podstawowy — {CAR_WASH_PRICE} zł (piana i szczotki)", False, 0.225),
+                (f"Program PREMIUM z woskiem — {CAR_WASH_PREMIUM_PRICE} zł "
+                 "(auto dłużej czyste)", True, 0.155)):
+            b = Button(text=label, scale=(0.56, 0.06), position=(0, y),
+                       color=color.rgb32(24, 130, 190), text_color=color.white,
+                       on_click=lambda premium=premium: choose_wash_program(premium))
+            wash_buttons.append(b)
+    else:
+        price = CAR_WASH_PREMIUM_PRICE if wash_program else CAR_WASH_PRICE
+        name = "PREMIUM z woskiem" if wash_program else "podstawowy"
+        title = Button(text=f"Program {name}: {price} zł\nJak płacisz?",
+                       scale=(0.56, 0.085), position=(0, 0.32),
+                       color=color.rgb32(10, 110, 170), text_color=color.white)
+        wash_buttons.append(title)
+        for label, payment, y, col in (
+                ("Zapłać KARTĄ zbliżeniową", "karta", 0.225, color.rgb32(30, 90, 200)),
+                ("Zapłać GOTÓWKĄ", "gotowka", 0.155, color.rgb32(38, 140, 70))):
+            b = Button(text=label, scale=(0.56, 0.06), position=(0, y),
+                       color=col, text_color=color.white,
+                       on_click=lambda payment=payment: pay_wash(payment))
+            wash_buttons.append(b)
+    b2 = Button(text="Zamknij (E)", scale=(0.56, 0.05), position=(0, 0.085),
                 color=color.rgb32(60, 60, 72), text_color=color.white,
                 on_click=close_wash)
     wash_buttons.append(b2)
 
 
-def do_car_wash(premium):
-    show_message("Myjnia: wjeżdżasz... piana! Szczotki myją auto...", 3)
+def choose_wash_program(premium):
+    global wash_program
+    price = CAR_WASH_PREMIUM_PRICE if premium else CAR_WASH_PRICE
+    if not state.car_dirty and not premium:
+        show_message("Auto już jest czyste — myjnia niepotrzebna.", 4)
+        return
+    if state.money < price:
+        show_message(f"Brakuje kasy na myjnię ({price} zł). "
+                     "Zestawem do mycia umyjesz auto za darmo.", 5)
+        return
+    wash_program = premium
+    rebuild_wash()
+
+
+def pay_wash(payment):
+    """Płatność w automacie: ręka z kartą do czytnika / gotówka do wrzutni,
+    potem myjnia rusza (szczotki i piana), auto czyste."""
+    premium = bool(wash_program)
+    price = CAR_WASH_PREMIUM_PRICE if premium else CAR_WASH_PRICE
+    close_wash()
+    face_player_towards(wash_machine["pos"])
+    if payment == "karta":
+        show_message("Przyłóż kartę do czytnika automatu...", 3)
+        wash_machine["screen"].color = color.rgb32(255, 210, 90)
+
+        def card_done():
+            play_sound("beep.wav")
+            wash_machine["screen"].color = color.rgb32(90, 230, 140)
+            show_message("Płatność kartą zaakceptowana! Myjnia rusza...", 4)
+            run_car_wash(premium, payment)
+        start_action("platnosc", "karta",
+                     f"Przyłóż kartę... ({price} zł)", 1.8, card_done)
+    else:
+        show_message("Wrzucasz gotówkę do automatu...", 3)
+        wash_machine["screen"].color = color.rgb32(255, 210, 90)
+
+        def cash_done():
+            play_sound("beep.wav")
+            wash_machine["screen"].color = color.rgb32(90, 230, 140)
+            show_message("Zapłacono gotówką! Myjnia rusza...", 4)
+            run_car_wash(premium, payment)
+        start_action("platnosc", None, f"Wrzucasz gotówkę ({price} zł)...",
+                     1.4, cash_done)
+
+
+wash_running = 0.0   # sekundy pracy szczotek myjni
+
+
+def run_car_wash(premium, payment):
+    global wash_running
+    wash_running = 3.2
+    foam.enabled = True
+    show_message("Myjnia: piana! Szczotki myją auto...", 4)
+
     def finish():
-        ok, msg = state.car_wash(premium=premium)
-        show_message(msg, 7)
+        global wash_running
+        wash_running = 0.0
+        foam.enabled = False
+        ok, msg = state.car_wash(premium=premium, payment=payment)
+        show_message(msg + " Wróć do auta i wsiądź klawiszem F.", 8)
         if ok:
             persist()
-        close_wash()
         refresh_hud(); refresh_task_buttons()
-    invoke(finish, delay=1.6)
+    start_action("myjnia", None, "Myjnia myje auto: piana i szczotki...",
+                 3.2, finish)
 
 
 def near_car_wash():
-    return dist2d(car.position, CAR_WASH) < 10
+    return dist2d(car.position, CAR_WASH) < 11
+
+
+def near_wash_machine():
+    return on_foot and dist2d(player["root"].position, wash_machine["pos"]) < 3.6
+
+
+def near_neighbour_door():
+    if not on_foot:
+        return None
+    for i in range(len(NEIGHBOURS)):
+        if dist2d(player["root"].position, neighbour_door_pos(i)) < 4.2:
+            return i
+    return None
 
 
 # ------------------------------------------------------------------ cel / jazda
@@ -1085,19 +1914,30 @@ def near_garage():
 
 
 def dig_attempt():
+    if action_anim:
+        return
     need = HAZARDS[state.stuck_kind]["tool"]
     if need in state.tools:
         tool = need
     else:  # ma tylko złą łopatę albo żadnej — gra powie, co trzeba
         tool = next((t for t in ("lopata_snieg", "szpadel") if t in state.tools), None)
-    ok, msg = state.dig_out(tool)
-    show_message(msg, 5)
-    if ok and not state.stuck_kind:
-        persist()
-    refresh_hud()
+    place_player_beside_car()       # wysiadasz i kopiesz łopatą przy aucie
+    face_player_towards(car.position)
+    label = ("Odkopujesz auto łopatą do śniegu..." if need == "lopata_snieg"
+             else "Wykopujesz auto szpadlem z błota...")
+    def dug():
+        ok, msg = state.dig_out(tool)
+        show_message(msg, 5)
+        if ok and not state.stuck_kind:
+            persist()
+        refresh_hud()
+    start_action("kopanie", tool or need, label, 1.6, dug)
 
 
 def interact():
+    if action_anim:
+        show_message("Poczekaj, aż skończysz tę czynność...", 2.5)
+        return
     if state.stuck_kind:
         dig_attempt()
         return
@@ -1112,6 +1952,25 @@ def interact():
         return
     if install_open:
         return
+    if on_foot:
+        # pieszo: automat myjni, drzwi sąsiada, praca przy domu
+        if near_wash_machine():
+            open_wash()
+            return
+        ni = near_neighbour_door()
+        if ni is not None:
+            neighbour_interact(ni)
+            return
+        if active_neighbour_job and visit and visit.stage == "watching":
+            neighbour_interact(active_neighbour_job["house"])
+            return
+        if dist2d(player["root"].position, car.position) < 4.5:
+            show_message("Naciśnij F, żeby wsiąść do auta.", 3.5)
+            return
+        show_message("Podejdź pieszo do automatu myjni albo drzwi sąsiada "
+                     "i naciśnij E. Do auta wsiadasz klawiszem F.", 4)
+        return
+    # w aucie
     if near_shop():
         if state.tutorial_step == 0:
             state.tutorial_step = 1
@@ -1120,26 +1979,47 @@ def interact():
         return
     if near_garage():
         if not state.workbench_placed:
-            ok, msg = state.place_workbench()
-            show_message(msg, 6)
-            if ok:
-                persist()
-            refresh_hud(); refresh_task_buttons()
+            place_workbench_anim()
             return
         if state.phase == "return" and state.current_task:
             open_install()
             return
         show_message("Garaż: wybierz zadanie z listy po prawej. "
-                     "C — przesiądź się na inne auto.", 4)
+                     "C — przesiądź się na inne auto, F — wysiądź.", 4)
         return
     if near_car_wash():
-        open_wash()
+        show_message("Myjnia: wysiądź z auta klawiszem F i podejdź pieszo "
+                     "do automatu płatniczego (E).", 5)
         return
-    ni = near_neighbour()
-    if ni is not None:
-        neighbour_interact(ni)
+    if near_neighbour() is not None:
+        show_message("Dom sąsiada: wysiądź z auta klawiszem F, podejdź "
+                     "pieszo do drzwi i zapukaj (E).", 5)
         return
-    show_message("Podjedź do sklepu, garażu, myjni albo domu sąsiada i naciśnij E.", 3.5)
+    show_message("Podjedź do sklepu, garażu, myjni albo domu sąsiada.", 3.5)
+
+
+def place_workbench_anim():
+    """Stawianie stołu warsztatowego: gracz wysiada, wnosi stół do garażu
+    i przykręca go (animacja z paskiem postępu)."""
+    if not state.has_workbench:
+        ok, msg = state.place_workbench()
+        show_message(msg, 6)
+        refresh_hud(); refresh_task_buttons()
+        return
+    place_player_beside_car()
+    face_player_towards(Vec3(GARAGE.x - 5.6, 0, GARAGE.z - 4.5))
+    workbench.enabled = True
+    workbench.position = Vec3(GARAGE.x - 2.5, 0, GARAGE.z + 2.5)
+
+    def placed():
+        workbench.position = Vec3(GARAGE.x - 5.6, 0, GARAGE.z - 4.5)
+        ok, msg = state.place_workbench()
+        show_message(msg, 6)
+        if ok:
+            persist()
+        refresh_hud(); refresh_task_buttons()
+    start_action("stol", "srubokret",
+                 "Wnosisz i przykręcasz stół warsztatowy...", 2.0, placed)
 
 
 def start_delivery():
@@ -1161,6 +2041,8 @@ def input(key):
     global reset_armed
     if key == "e":
         interact()
+    elif key == "f":
+        toggle_foot()
     elif key == "j":
         start_delivery()
     elif key == "h":
@@ -1182,6 +2064,9 @@ def input(key):
         if state.stuck_kind:
             show_message("Jesteś zakopany! Odkop się łopatą (E) albo wezwij "
                          "pomoc drogową (H).", 5)
+            return
+        if on_foot:
+            show_message("Najpierw wsiądź do auta (F przy aucie).", 3.5)
             return
         car.root.position = Vec3(GARAGE.x, 0, GARAGE.z + 1)
         car.heading = 0
@@ -1231,7 +2116,7 @@ def hazard_at(pos):
 def update():
     global message_timer, delivery_target, frame_count
     global hazard_timer, hazard_warned, police_dir, police_cooldown, police_alert
-    global dirt_timer
+    global dirt_timer, player_heading, wash_running
     global active_neighbour_job
     frame_count += 1
     dt = min(time.dt, 0.05)
@@ -1240,7 +2125,8 @@ def update():
         if message_timer <= 0:
             hud_message.text = ""
     # --- jazda
-    if not shop_open and not install_open and neighbour_open is None and not wash_open and not SCREENSHOT:
+    if (not on_foot and not action_anim and not shop_open and not install_open
+            and neighbour_open is None and not wash_open and not SCREENSHOT):
         stats = state.car_stats()
         hazard = hazard_at(car.position)
         accel = 0
@@ -1315,6 +2201,45 @@ def update():
                                  "Umyj je na myjni albo zestawem do mycia!", 5)
                     persist()
                 refresh_hud()
+    # --- chodzenie pieszo WASD (myjnia, sąsiedzi, garaż)
+    if on_foot and not SCREENSHOT:
+        walking = False
+        if (not action_anim and not shop_open and not install_open
+                and neighbour_open is None and not wash_open
+                and not (visit and visit.busy)):
+            if held_keys["a"] or held_keys["left arrow"]:
+                player_heading -= 130 * dt
+            if held_keys["d"] or held_keys["right arrow"]:
+                player_heading += 130 * dt
+            move = 0
+            if held_keys["w"] or held_keys["up arrow"]:
+                move = 4.6
+            if held_keys["s"] or held_keys["down arrow"]:
+                move = -3.2
+            if move:
+                player["root"].position += player_forward() * move * dt
+                walking = True
+            player["root"].x = max(-78, min(84, player["root"].x))
+            player["root"].z = max(-40, min(40, player["root"].z))
+            player["root"].rotation_y = player_heading
+        if not action_anim:
+            animate_person(player, frame_count * dt, walking=walking)
+    update_action(dt)
+    update_visit(dt, frame_count * 0.016)
+    # drzwi auta, brama garażu i drzwi sklepu otwierają się płynnie
+    car.door_pivot.rotation_y += (car.door_target - car.door_pivot.rotation_y) \
+        * min(1, dt * 6)
+    if garage_gate["e"] is not None:
+        gate_open = 1.0 if dist2d(car.position, GARAGE) < 17 else 0.0
+        garage_gate["open01"] += (gate_open - garage_gate["open01"]) * min(1, dt * 2.2)
+        garage_gate["e"].y = garage_gate["closed_y"] + garage_gate["open01"] * 4.4
+    shop_near = dist2d(car.position, SHOP) < 13 or shop_open
+    for d in shop_doors:
+        goal = d["closed_x"] + (d["side"] * 3.4 if shop_near else 0)
+        d["e"].x += (goal - d["e"].x) * min(1, dt * 4)
+    if wash_running > 0:            # szczotki myjni się kręcą
+        for brush in wash_brushes:
+            brush.rotation_y += 260 * dt
     # --- cele i punkty pracy
     target = current_target()
     if target is not None:
@@ -1387,19 +2312,27 @@ def update():
         need = HAZARDS[state.stuck_kind]["tool"]
         hud_prompt.text = (f"ZAKOPANY ({HAZARDS[state.stuck_kind]['name']}) — "
                            f"E: kop łopatą ({state.dig_progress}/4) • H: pomoc drogowa")
+    elif action_anim:
+        hud_prompt.text = action_anim["label"]
     elif shop_open or install_open or neighbour_open is not None or wash_open:
         hud_prompt.text = ""
+    elif on_foot and near_wash_machine():
+        hud_prompt.text = (f"E — AUTOMAT MYJNI: program {CAR_WASH_PRICE} zł / "
+                           f"premium {CAR_WASH_PREMIUM_PRICE} zł, karta albo gotówka")
+    elif on_foot and near_neighbour_door() is not None:
+        hud_prompt.text = "E — zapukaj do drzwi sąsiada (puk, puk!)"
+    elif on_foot:
+        hud_prompt.text = "WASD — chodzenie • F przy aucie — wsiądź"
     elif near_shop():
-        hud_prompt.text = "E — otwórz sklep"
+        hud_prompt.text = "E — otwórz sklep (drzwi same się otwierają)"
     elif near_garage() and not state.workbench_placed and state.has_workbench:
-        hud_prompt.text = "E — postaw stół warsztatowy"
+        hud_prompt.text = "E — postaw stół warsztatowy w garażu"
     elif near_garage() and state.phase == "return":
         hud_prompt.text = "E — zacznij montaż w garażu"
     elif near_car_wash():
-        hud_prompt.text = (f"E — MYJNIA: mycie {CAR_WASH_PRICE} zł / "
-                           f"premium z woskiem {CAR_WASH_PREMIUM_PRICE} zł")
+        hud_prompt.text = "F — wysiądź z auta i idź do automatu myjni"
     elif near_neighbour() is not None:
-        hud_prompt.text = "E — sąsiad: praca albo pokaż / sprzedaj auto"
+        hud_prompt.text = "F — wysiądź z auta i zapukaj do drzwi sąsiada"
     else:
         hud_prompt.text = ""
     # minimapa
@@ -1417,14 +2350,19 @@ def update():
         dot_target.enabled = False
     # --- kamera
     global cam_pos
-    if install_open:
+    if SCREENSHOT:
+        pass  # kamera ustawiona w trybie zrzutu
+    elif install_open:
         desired = Vec3(GARAGE.x + 2, 3.4, GARAGE.z + 10)
         look = Vec3(GARAGE.x, 1, GARAGE.z)
         cam_pos = cam_pos + (desired - cam_pos) * min(1, dt * 4)
         camera.position = cam_pos
         camera.look_at(look)
-    elif SCREENSHOT:
-        pass  # kamera ustawiona w trybie zrzutu
+    elif on_foot and not SCREENSHOT:
+        desired = player["root"].position - player_forward() * 7.5 + Vec3(0, 4.2, 0)
+        cam_pos = cam_pos + (desired - cam_pos) * min(1, dt * 3.5)
+        camera.position = cam_pos
+        camera.look_at(player["root"].position + player_forward() * 4 + Vec3(0, 1.4, 0))
     else:
         desired = car.position - car.forward() * 10.5 + Vec3(0, 5.2, 0)
         cam_pos = cam_pos + (desired - cam_pos) * min(1, dt * 3.2)
@@ -1446,8 +2384,53 @@ def take_screenshot():
 
 
 # ------------------------------------------------------------------ start
+def setup_visit_scene(i, line):
+    """Scena podglądu: gracz pieszo przy drzwiach, drzwi otwarte, sąsiad
+    na zewnątrz macha, chmurka z tekstem nad głową."""
+    global visit, visit_house, on_foot, player_heading
+    visit = NeighbourVisit(i)
+    visit_house = i
+    visit.stage = "talking"
+    visit.line = line
+    actor = neighbour_actors[i]
+    actor["door_angle"] = -105 * neighbour_front(i)
+    actor["door_pivot"].rotation_y = actor["door_angle"]
+    door = neighbour_door_pos(i)
+    person = actor["person"]
+    person["root"].enabled = True
+    person["root"].position = Vec3(door.x + 1.2, 0,
+                                   door.z + neighbour_front(i) * 2.6)
+    person["root"].rotation_y = 180 if neighbour_front(i) < 0 else 0
+    actor["wave_until"] = 9999
+    animate_person(person, 0.35, walking=False, wave=True)
+    on_foot = True
+    player["root"].enabled = True
+    player["root"].position = Vec3(door.x - 1.4, 0,
+                                   door.z + neighbour_front(i) * 3.4)
+    face_player_towards(person["root"].position)
+    bubble = actor["bubble"]
+    bubble["root"].position = person["root"].position + Vec3(0, 3.15, 0)
+    set_bubble(bubble, line)
+
+
+def setup_wash_scene():
+    """Scena podglądu: gracz pieszo przy automacie myjni z kartą w ręce,
+    menu automatu (program + płatność kartą/gotówką)."""
+    global on_foot
+    on_foot = True
+    player["root"].enabled = True
+    mp = wash_machine["pos"]
+    player["root"].position = Vec3(mp.x + 0.4, 0, mp.z + 2.0)
+    face_player_towards(mp)
+    show_tool("karta")
+    player["arm_r"].rotation_x = -88
+    open_wash()
+    choose_wash_program(False)
+    show_message("Automat myjni: wybierz program i zapłać kartą albo gotówką.", 9)
+
+
 def setup_screenshot(kind):
-    global cam_pos
+    global cam_pos, install_open, selected_tool
     if kind == "garaz":
         state.workbench_placed = True
         state.has_workbench = True
@@ -1526,9 +2509,9 @@ def setup_screenshot(kind):
         car.heading = 20
         car.sync()
         refresh_hud()
+        setup_visit_scene(0, "Nie kupię, auto jest brudne! Wolę niebieski "
+                             "kolor i opony terenowe.")
         open_neighbour(0)
-        show_message("Pan Marek ogląda auto: Nie kupię, auto jest brudne! "
-                     "Wolę niebieski kolor i opony terenowe.", 9)
         camera.position = Vec3(-36, 6.5, 0)
         camera.look_at(Vec3(-24, 1.2, 16))
     elif kind == "myjnia":
@@ -1541,10 +2524,62 @@ def setup_screenshot(kind):
         car.heading = 180
         car.sync()
         refresh_hud()
-        open_wash()
-        show_message("Myjnia: program podstawowy 40 zł, premium z woskiem 60 zł.", 9)
-        camera.position = Vec3(CAR_WASH.x - 14, 7.5, CAR_WASH.z + 21)
-        camera.look_at(Vec3(CAR_WASH.x, 1.5, CAR_WASH.z))
+        setup_wash_scene()
+        camera.position = Vec3(CAR_WASH.x - 13, 6.5, CAR_WASH.z + 20)
+        camera.look_at(Vec3(CAR_WASH.x - 2, 1.5, CAR_WASH.z + 6))
+    elif kind == "pukanie":
+        state.workbench_placed = True
+        state.tutorial_step = 5
+        state.phase = "choose"
+        state.tools = list(TOOLS)
+        car.root.position = Vec3(-24, 0, 11)
+        car.heading = 15
+        car.sync()
+        refresh_hud()
+        setup_visit_scene(0, "Dzień dobry! Już wychodzę! Mam dla ciebie "
+                             "pracę, albo pokaż mi swoje auto!")
+        camera.position = Vec3(-35, 5.0, 2)
+        camera.look_at(Vec3(-26.5, 1.8, 15.5))
+    elif kind == "automat":
+        state.workbench_placed = True
+        state.tutorial_step = 5
+        state.phase = "choose"
+        state.tools = list(TOOLS)
+        state.car_dirty = True
+        car.root.position = Vec3(CAR_WASH.x, 0, CAR_WASH.z + 8)
+        car.heading = 180
+        car.sync()
+        refresh_hud()
+        setup_wash_scene()
+        camera.position = Vec3(CAR_WASH.x - 10, 4.5, CAR_WASH.z + 17)
+        camera.look_at(Vec3(CAR_WASH.x - 3.5, 1.4, CAR_WASH.z + 7))
+    elif kind == "mlotek":
+        state.workbench_placed = True
+        state.has_workbench = True
+        state.tutorial_step = 5
+        state.tools = list(TOOLS)
+        state.current_task = "teren"
+        state.part_bought = True
+        state.phase = "return"
+        state.install_step = 3
+        car.root.position = Vec3(GARAGE.x, 0, GARAGE.z + 1)
+        car.heading = 90
+        car.sync()
+        refresh_hud()
+        install_open = True
+        selected_tool = "mlotek"
+        place_player_beside_car()
+        face_player_towards(car.position)
+        rebuild_install()
+        start_action("montaz", "mlotek", "Uderzasz młotkiem!", 6.0, None)
+        action_anim["t"] = 1.9
+        _action_pose("montaz", "mlotek", 0.32, 1.9)
+        progress_fill.scale_x = 0.45 * 0.32
+        progress_fill.x = -0.225 + 0.225 * 0.32
+        fwd = player_forward()
+        burst_sparks(player["root"].position + fwd * 0.85 + Vec3(0, 0.85, 0))
+        camera.position = Vec3(GARAGE.x + 6.5, 3.4, GARAGE.z + 9)
+        camera.look_at(Vec3(GARAGE.x - 1, 1.0, GARAGE.z + 1))
     cam_pos = camera.position
 
 

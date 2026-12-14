@@ -132,6 +132,31 @@ def icon():
              sizes=[(16, 16), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
 
 
+def sounds():
+    """Proste dźwięki: pukanie do drzwi / uderzenie młotka i piknięcie karty."""
+    import math, struct, wave
+    rate = 22050
+    def write_wav(name, samples):
+        with wave.open(str(ASSETS / name), "wb") as w:
+            w.setnchannels(1); w.setsampwidth(2); w.setframerate(rate)
+            w.writeframes(b"".join(struct.pack("<h", int(max(-1, min(1, s)) * 30000))
+                                   for s in samples))
+    knock = []
+    for start in (0.0, 0.28, 0.56):          # puk, puk, puk
+        for i in range(int(rate * 0.16)):
+            tt = i / rate
+            knock.append(math.sin(2 * math.pi * 140 * tt) * math.exp(-tt * 45)
+                         + 0.5 * math.sin(2 * math.pi * 320 * tt) * math.exp(-tt * 70))
+        knock.extend([0.0] * int(rate * 0.12))
+    write_wav("knock.wav", knock)
+    beep = [0.55 * math.sin(2 * math.pi * 1560 * i / rate)
+            for i in range(int(rate * 0.14))]
+    beep.extend([0.0] * int(rate * 0.06))
+    beep.extend(0.55 * math.sin(2 * math.pi * 2090 * i / rate)
+                for i in range(int(rate * 0.18)))
+    write_wav("beep.wav", beep)
+
+
 if __name__ == "__main__":
     asphalt(); concrete(); grass(); snow(); mud(); garage_wall()
     facade("facade1.png", (150, 128, 110))
@@ -142,5 +167,5 @@ if __name__ == "__main__":
     sign("sign_police.png", "POLICJA", (18, 52, 140))
     sign("sign_neighbour.png", "SĄSIAD - praca", (120, 70, 160))
     sign("sign_wash.png", "MYJNIA", (10, 110, 170))
-    icon()
+    icon(); sounds()
     print("assets:", sorted(p.name for p in ASSETS.iterdir()))

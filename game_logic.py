@@ -194,6 +194,111 @@ TUTORIAL = [
 ]
 
 
+# ------------------------------------------------- wizyta u sąsiada (pukanie)
+# Gracz podchodzi pieszo do drzwi i puka (E): animacja pukania, drzwi się
+# otwierają, sąsiad wychodzi, macha i mówi w chmurce nad głową. Dopiero
+# wtedy otwiera się menu pracy/sprzedaży. Po rozmowie sąsiad wraca do domu.
+VISIT_DURATIONS = {"knocking": 1.5, "door_opening": 0.9, "coming_out": 2.6,
+                   "returning": 2.6, "door_closing": 0.9}
+VISIT_GREETINGS = ["Dzień dobry! Już wychodzę!", "Cześć! Co tam u ciebie?",
+                   "Dzień dobry, sąsiedzie!", "Hej! Miło cię widzieć!"]
+
+
+@dataclass
+class NeighbourVisit:
+    """Stan rozmowy z sąsiadem: pukanie -> drzwi -> wyjście -> menu ->
+    oględziny auta -> powrót do domu. Czysta logika, animuje ją caredit.py."""
+    neighbour_id: int
+    stage: str = "idle"      # idle/knocking/door_opening/coming_out/talking/
+                             # watching/inspecting/returning/door_closing
+    timer: float = 0.0
+    line: str = ""           # tekst w chmurce nad głową sąsiada
+    inspection_lines: list = field(default_factory=list)
+    inspection_index: int = 0
+    inspection_seconds: float = 2.4
+
+    @property
+    def menu_ready(self) -> bool:
+        return self.stage == "talking"
+
+    @property
+    def busy(self) -> bool:
+        """Animacja w toku — gracz nie jeździ i nie otwiera innych menu."""
+        return self.stage in ("knocking", "door_opening", "coming_out",
+                              "inspecting", "returning", "door_closing")
+
+    @property
+    def neighbour_out(self) -> bool:
+        return self.stage in ("coming_out", "talking", "watching",
+                              "inspecting", "returning")
+
+    def knock(self) -> bool:
+        if self.stage != "idle":
+            return False
+        self.stage, self.timer = "knocking", 0.0
+        self.line = "Puk, puk!"
+        return True
+
+    def start_inspection(self, lines: list) -> None:
+        self.stage, self.timer = "inspecting", 0.0
+        self.inspection_lines = list(lines)
+        self.inspection_index = 0
+        self.line = self.inspection_lines[0] if lines else ""
+
+    def finish_inspection(self, line: str = "") -> None:
+        self.stage, self.timer = "talking", 0.0
+        if line:
+            self.line = line
+
+    def watch_job(self, line: str = "Powodzenia! Będę patrzeć, jak pracujesz.") -> None:
+        self.stage, self.timer = "watching", 0.0
+        self.line = line
+
+    def say(self, line: str) -> None:
+        self.line = line
+
+    def go_home(self, line: str = "Do zobaczenia!") -> None:
+        if self.stage in ("talking", "watching", "inspecting"):
+            self.stage, self.timer = "returning", 0.0
+            self.line = line
+
+    def update(self, dt: float) -> str | None:
+        """Przesuwa animację; zwraca nowy etap, gdy się zmienił (inaczej None)."""
+        if self.stage == "inspecting":
+            self.timer += dt
+            if self.timer >= self.inspection_seconds:
+                self.timer = 0.0
+                self.inspection_index += 1
+                if self.inspection_index >= len(self.inspection_lines):
+                    self.stage = "talking"
+                    return "talking"
+                self.line = self.inspection_lines[self.inspection_index]
+                return "inspection_line"
+            return None
+        duration = VISIT_DURATIONS.get(self.stage)
+        if duration is None:
+            return None
+        self.timer += dt
+        if self.timer < duration:
+            return None
+        self.timer = 0.0
+        nxt = {"knocking": "door_opening", "door_opening": "coming_out",
+               "coming_out": "talking", "returning": "door_closing",
+               "door_closing": "idle"}[self.stage]
+        self.stage = nxt
+        if nxt == "door_opening":
+            self.line = VISIT_GREETINGS[self.neighbour_id % len(VISIT_GREETINGS)]
+        elif nxt == "coming_out":
+            self.line = "Już idę!"
+        elif nxt == "talking":
+            pref = NEIGHBOUR_PREFS[self.neighbour_id]
+            self.line = (f"Cześć! Jestem {pref['name']}. Mam dla ciebie pracę, "
+                         "albo pokaż mi swoje auto!")
+        elif nxt == "idle":
+            self.line = ""
+        return nxt
+
+
 @dataclass
 class GameState:
     money: int = START_MONEY
@@ -626,10 +731,16 @@ class GameState:
         self.car_dirty = False
         return True, "Auto umyte zestawem do mycia — czyste i błyszczące!"
 
-    def car_wash(self, premium: bool = False) -> tuple[bool, str]:
-        """Myjnia samochodowa na mapie: program podstawowy 40 zł,
-        premium z woskiem 60 zł (auto dłużej zostaje czyste)."""
+    def car_wash(self, premium: bool = False,
+                 payment: str = "karta") -> tuple[bool, str]:
+        """Myjnia samochodowa: w automacie wybierasz program (podstawowy
+        40 zł / premium z woskiem 60 zł) i płacisz KARTĄ zbliżeniową
+        albo gotówką."""
+        if payment not in ("karta", "gotowka"):
+            return False, "Automat przyjmuje tylko kartę albo gotówkę."
         price = CAR_WASH_PREMIUM_PRICE if premium else CAR_WASH_PRICE
+        pay_text = ("Płatność kartą zaakceptowana! " if payment == "karta"
+                    else "Zapłacono gotówką. ")
         if not self.car_dirty and not premium:
             return False, "Auto już jest czyste — myjnia niepotrzebna."
         if self.money < price:
@@ -639,11 +750,12 @@ class GameState:
         self.car_dirty = False
         if premium:
             self.dirt_resistance = 2
-            return True, (f"Myjnia premium: piana, szczotki, spłukiwanie i wosk! "
-                          f"Auto czyste i dłużej takie zostanie. (-{price} zł)")
+            return True, (pay_text + f"Myjnia premium: piana, szczotki, "
+                          f"spłukiwanie i wosk! Auto czyste i dłużej takie "
+                          f"zostanie. (-{price} zł)")
         self.dirt_resistance = 0
-        return True, (f"Myjnia: piana, szczotki, spłukiwanie... Auto czyste! "
-                      f"(-{price} zł)")
+        return True, (pay_text + f"Myjnia: piana, szczotki, spłukiwanie... "
+                      f"Auto czyste! (-{price} zł)")
 
     def make_car_dirty(self) -> None:
         """Auto brudnieje od śniegu/błota i z czasem jazdy.
@@ -1022,9 +1134,54 @@ def run_self_test() -> int:
     assert s4.sold_to_neighbours == [1] and s4.installed_part is None
     ok, msg = s4.sell_car_to_neighbour(1)  # ten sam sąsiad drugi raz nie kupi
     assert not ok and "już kupił" in msg, msg
+    # --- pukanie do drzwi: puk-puk -> drzwi -> sąsiad wychodzi -> menu
+    visit = NeighbourVisit(0)
+    assert visit.knock() and visit.line == "Puk, puk!" and visit.busy
+    assert not visit.knock()  # nie pukamy drugi raz w trakcie animacji
+    stages = []
+    for _ in range(200):
+        changed = visit.update(0.1)
+        if changed:
+            stages.append(changed)
+        if visit.menu_ready:
+            break
+    assert stages == ["door_opening", "coming_out", "talking"], stages
+    assert "Pan Marek" in visit.line and visit.neighbour_out
+    # oględziny auta w chmurce, linia po linii
+    visit.start_inspection(["Oglądam auto...", "Kolor ładny!", "Kupuję!"])
+    assert visit.line == "Oglądam auto..." and visit.busy
+    seen = [visit.line]
+    for _ in range(200):
+        changed = visit.update(0.1)
+        if changed == "inspection_line":
+            seen.append(visit.line)
+        if visit.stage == "talking":
+            break
+    assert seen == ["Oglądam auto...", "Kolor ładny!", "Kupuję!"], seen
+    visit.go_home()
+    stages = []
+    for _ in range(200):
+        changed = visit.update(0.1)
+        if changed:
+            stages.append(changed)
+        if visit.stage == "idle":
+            break
+    assert stages == ["door_closing", "idle"] and visit.line == "", stages
+    # --- myjnia: automat, płatność kartą i gotówką
+    s5 = GameState()
+    s5.car_dirty = True
+    ok, msg = s5.car_wash(payment="karta")
+    assert ok and "Płatność kartą zaakceptowana" in msg and not s5.car_dirty, msg
+    assert s5.money == START_MONEY - CAR_WASH_PRICE
+    s5.car_dirty = True
+    ok, msg = s5.car_wash(premium=True, payment="gotowka")
+    assert ok and "Zapłacono gotówką" in msg and s5.dirt_resistance == 2, msg
+    ok, msg = s5.car_wash(payment="blik")
+    assert not ok and "kartę albo gotówkę" in msg, msg
     print("CarEdit self-test OK: samouczek, sklep, narzędzia, montaż, praca, "
-          "sprzedaż części i auta sąsiadowi, myjnia, lakierowanie, "
-          "śnieg/błoto i łopaty, policja i mandaty, sąsiedzi, "
+          "sprzedaż części i auta sąsiadowi, myjnia z płatnością kartą, "
+          "lakierowanie, śnieg/błoto i łopaty, policja i mandaty, "
+          "sąsiedzi i pukanie do drzwi, "
           f"ulepszenia i auto, zapis. Kasa={s.money} zł, poziom={s.level}, "
           f"narzędzi={len(s.tools)}, mandatów={s.tickets}, "
           f"prac u sąsiadów={s.neighbour_jobs_done}")

@@ -58,7 +58,11 @@ spłacasz w sklepie. Po mandacie policja daje ci chwilę spokoju.
 
 ### Sąsiedzi — dorabianie na auto i ulepszenia 🏠
 Przy drodze stoją **4 domy sąsiadów** (fioletowe punkty na minimapie, szyld
-„SĄSIAD - praca”). Podjedź i naciśnij **E**, a sąsiad zaproponuje pracę:
+„SĄSIAD - praca”). Podjedź autem, **wysiądź klawiszem F**, podejdź pieszo
+(**WASD**) do drzwi i **zapukaj klawiszem E** — usłyszysz „puk, puk!”,
+drzwi się otworzą, sąsiad wyjdzie z domu, pomacha i powie coś w **chmurce
+nad głową**. Dopiero wtedy otworzy się menu pracy i sprzedaży auta.
+Po rozmowie sąsiad wraca do domu i zamyka drzwi. Sąsiad zaproponuje pracę:
 
 | Praca u sąsiada | Potrzeba | Zapłata |
 |---|---|---|
@@ -80,7 +84,11 @@ przyciski na dole listy.
 ### Myjnia samochodowa 🧽
 Auto **brudnieje** od jazdy po śniegu/błocie i z czasem (widać to po lakierze
 i w HUD: „BRUDNE”). Na mapie stoi **MYJNIA** (jasnoniebieski punkt na minimapie).
-Podjedź i naciśnij **E**:
+Podjedź autem, **wysiądź klawiszem F** i podejdź pieszo do **automatu
+płatniczego** przy wjeździe (E). W automacie wybierasz program, a potem
+płacisz **KARTĄ zbliżeniową** (ręka z kartą do czytnika, „Przyłóż kartę...
+Płatność zaakceptowana”) albo **gotówką**. Po zapłacie szczotki i piana
+myją auto, a ty wracasz do auta i wsiadasz klawiszem **F**:
 - **program podstawowy — 40 zł** (piana i szczotki, jak w prawdziwym życiu),
 - **program PREMIUM z woskiem — 60 zł** (auto dłużej zostaje czyste).
 
@@ -88,8 +96,9 @@ Taniej: kup **zestaw do mycia (40 zł)** i umyj auto sam w sklepie za darmo.
 Czyste auto jest ważne, bo sąsiad kupujący auto nie kupi brudnego!
 
 ### Sprzedaż auta sąsiadowi 🚗💰
-U sąsiada (E przy domu) jest opcja **„Pokaż auto / Sprzedaj auto sąsiadowi”**.
-Sąsiad **ogląda auto krok po kroku i NIE zawsze kupuje** — każdy ma stałe
+U sąsiada (po zapukaniu do drzwi) jest opcja **„Pokaż auto / Sprzedaj auto
+sąsiadowi”**. Sąsiad **chodzi wokół auta i ogląda je krok po kroku**,
+komentując w chmurce nad głową, i **NIE zawsze kupuje** — każdy ma stałe
 preferencje i budżet (widać je w menu sąsiada):
 
 | Sąsiad | Lubi kolor | Chce | Budżet |
@@ -122,12 +131,28 @@ używasz taśmy mierniczej, wiertarki, śrubokręta, szczypiec, kabli i testera.
 **Jak montować:** kliknij właściwe narzędzie na pasku na dole ekranu, a potem
 kliknij **ELEMENT AUTA**. Złe narzędzie? Gra napisze po polsku, co tu trzeba.
 
+## Animacje 🎬
+Każda czynność ma widoczną animację i **pasek postępu** — nic nie dzieje
+się teleportem: wsiadanie i wysiadanie z auta (drzwi auta się otwierają,
+postać siada i wstaje), chodzenie pieszo, pukanie do drzwi, otwieranie
+drzwi domu sąsiada, bramy garażu i automatycznych drzwi sklepu, machanie
+sąsiada, oględziny auta wokół niego, płatność kartą przy automacie,
+szczotki i piana w myjni, podnoszenie skrzyni z częścią, stawianie stołu
+warsztatowego oraz praca każdym narzędziem: **młotek** (zamach, uderzenie
+i iskry), śrubokręt (obracanie), klucze (dokręcanie), wiertarka (wibracje
+i opiłki), lewarek (pompowanie — auto się podnosi), klucz do kół (kręcenie),
+szczypce (zaciskanie), poziomica (przykładanie), łopata i szpadel (kopanie),
+gąbka (mycie auta sąsiada). Etap montażu/pracy zalicza się dopiero po
+animacji. Auto jest elektryczne, więc nie ma tankowania — jest myjnia
+i lakierowanie jak w prawdziwym życiu.
+
 ## Sterowanie
-- **W / S** (lub strzałki) — gaz / hamulec i wsteczny
-- **A / D** — skręcanie
+- **W / S** (lub strzałki) — gaz / hamulec i wsteczny, pieszo chodzenie
+- **A / D** — skręcanie, pieszo obracanie postaci
 - **Spacja** — hamulec ręczny
-- **E** — sklep / postawienie stołu / montaż / sąsiad (praca i sprzedaż auta) /
-  myjnia / odkopanie łopatą
+- **F** — wysiądź z auta / wsiądź do auta (przy myjni, sąsiadach i w garażu)
+- **E** — sklep / postawienie stołu / montaż / zapukaj do drzwi sąsiada /
+  automat myjni / odkopanie łopatą
 - **J** — praca dorywcza: dostawa paczki (+150 zł)
 - **H** — pomoc drogowa, gdy zakopiesz się bez łopaty (250 zł)
 - **C** — zmień auto (tylko w garażu)
