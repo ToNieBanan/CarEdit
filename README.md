@@ -47,14 +47,15 @@ lista zadań z boku ekranu, minimapa z trasą, zapis gry.
 - **F** wsiądź/wysiądź, **E** akcja (sklep, kasa, montaż, pukanie, bank,
   myjnia, dystrybutor, ładowarka)
 - **N** telefon/nawigacja, **U** aktualizacje, **J** praca/kontrakt,
-  **H** pomoc drogowa, **C** zmiana auta w garażu, **R** powrót do garażu
+  **H** pomoc drogowa (tylko zakopany/bez paliwa), **C** zmiana auta pieszo w garażu
 - **L** światła, **Q/Z/X** kierunkowskazy, **B** pasy, **K** maska,
   **T** bagażnik, **G** klakson, **Y** wycieraczki, **TAB** lista zadań
 
 ## Telefon (Android)
 W Releases v1.0 obok exe jest **CarEdit.apk** — ta sama gra ze sterowaniem
-dotykowym: strzałki skrętu/chodzenia, GAZ i HAMULEC, E akcja, F wsiadanie,
-I silnik, V widok, J praca, biegi P R N D, menu zadań, telefon i pomoc.
+dotykowym zależnym od stanu: w aucie skręt, GAZ, HAMULEC (cofa tylko na
+biegu R), biegi P R N D, I silnik, F wysiądź, E, J, L i H; pieszo strzałki
+chodzenia, E akcja, F wsiądź, C zmień auto i J praca — bez kontrolek auta.
 Rozglądanie przeciąganiem palca. Na Windows przyciski dotykowe są ukryte.
 Instalacja APK wymaga zgody na instalowanie aplikacji z nieznanych źródeł.
 
@@ -68,3 +69,20 @@ Test: `godot --headless --path . -- --self-test`.
 
 To nie jest grafika GTA — to możliwie ładna grafika 3D w Godocie.
 © 2026 ToNieBanan.
+
+
+## Sterowanie i samouczek (poprawka OP)
+
+- **W aucie (telefon):** skręt ◀ ▶, duży GAZ, HAMULEC, ręczny, biegi P R N D
+  (aktywny podświetlony), I silnik, F wysiądź, E akcja, J praca, L światła,
+  H pomoc drogowa. GAZ jedzie tylko na D; HAMULEC hamuje, a cofa tylko na R.
+  H nic nie robi i nic nie kosztuje, gdy auto nie jest zakopane i ma paliwo.
+- **Pieszo (telefon):** strzałki chodzenia ▲▼◀▶, E akcja, F wsiądź, J praca,
+  C auto. Po wysiadaniu kontrolki auta znikają.
+- **Wspólne:** V widok, ☰ zadania, 📱 navi. Na komputerze te same funkcje
+  mają klawisze wypisane na przyciskach (W/S/A/D, 1-4 = P/R/N/D).
+- **Samouczek 1/5–5/5** prowadzi krok po kroku: sklep → ZESTAW STARTOWY
+  650 zł (stół + 10 narzędzi) → garaż i postawienie stołu → kupno i montaż
+  zadania/przeróbki → praca J i odbiór nagrody. Cel i nawigacja zmieniają się
+  automatycznie razem z postępem.
+- Dźwięki (klik, silnik, klakson G, kasa, sukces) są syntezowane w kodzie.
