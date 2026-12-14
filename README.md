@@ -31,11 +31,11 @@ Brak internetu = cisza.
 
 ## Rozgrywka
 Samouczek (stół i narzędzia), zadania i kontrakty bez końca, katalog
-**144 przeróbek**, budowa auta od zera z 17 części, mega sklep z półkami
+**144 przeróbek**, budowa auta od zera w 12 etapach (wybór karoserii i silnika + reszta części), mega sklep z półkami
 i działami (nazwa i cena po najechaniu, kasa, kradzież = pościg policji
 i **komornik**, bez więzienia), 12 sąsiadów z dialogiem (kupisz auto /
 masz pracę tak-nie / darowizna 5% i pamięć odmowy 7 minut), bank-budynek
-z pożyczką i umową, myjnia z automatem i płatnością kartą, stacja
+z pożyczką i umową (rata pobierana o 7:00, kara po terminie), myjnia z automatem i płatnością kartą, stacja
 benzynowa z ładowarkami EV obok (pistolet/kabel z animacją), śnieg i błoto
 z łopatami, policja i mandaty IRL, sprzedaż auta sąsiadowi z preferencjami,
 lista zadań z boku ekranu, minimapa z trasą, zapis gry.
@@ -43,7 +43,7 @@ lista zadań z boku ekranu, minimapa z trasą, zapis gry.
 ## Sterowanie
 - **Myszka** rozglądanie FPP, **V/F5** widok FPP / zza auta
 - **I** silnik START, **1-4** biegi automatu P R N D
-- **WASD** jazda/chodzenie, **Spacja** hamulec ręczny
+- **WASD** jazda/chodzenie, **Shift** sprint pieszo, **Spacja** hamulec ręczny
 - **F** wsiądź/wysiądź, **E** akcja (sklep, kasa, montaż, pukanie, bank,
   myjnia, dystrybutor, ładowarka)
 - **N** telefon/nawigacja, **U** aktualizacje, **J** praca/kontrakt,
