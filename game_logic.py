@@ -18,12 +18,59 @@ TOOLS = {
     "poziomica":   {"name": "Poziomica",            "price": 70,  "basic": False},
     "kable":       {"name": "Zestaw kabli i złączek", "price": 90, "basic": False},
     "tester":      {"name": "Tester / sprawdzenie", "price": 90,  "basic": False},
+    "lopata_snieg": {"name": "Łopata do odśnieżania", "price": 90, "basic": False},
+    "szpadel":     {"name": "Szpadel (do błota)",    "price": 100, "basic": False},
+    "mycie":       {"name": "Zestaw do mycia auta",   "price": 60, "basic": False},
 }
+# narzędzia terenowe/pomocnicze — nie pokazujemy ich na pasku montażu w garażu
+NON_INSTALL_TOOLS = {"lopata_snieg", "szpadel", "mycie"}
 BASIC_TOOLS = [k for k, v in TOOLS.items() if v["basic"]]
 BASIC_SET_PRICE = sum(TOOLS[k]["price"] for k in BASIC_TOOLS)  # 300
 WORKBENCH_PRICE = 250
 WORKBENCH_PRO_PRICE = 600
 START_MONEY = 1500  # starcza na stół, podstawowe narzędzia i pierwsze zadanie
+
+# ---------------------------------------------------------------- śnieg/błoto, policja
+SPEED_LIMIT_KMH = 50
+FINE_AMOUNT = 200          # mandat za przekroczenie prędkości przy policji
+ROADSIDE_HELP_PRICE = 150  # pomoc drogowa, gdy zakopiesz się bez łopaty
+DIG_CLICKS = 4             # ile razy trzeba kopać łopatą, żeby wyjechać
+HAZARDS = {
+    "snieg": {"name": "głęboki śnieg", "tool": "lopata_snieg"},
+    "bloto": {"name": "błoto", "tool": "szpadel"},
+}
+
+# ---------------------------------------------------------------- ulepszenia i auta
+UPGRADES = {
+    "silnik": {"name": "Mocniejszy silnik", "price": 800,
+               "desc": "auto jedzie szybciej i lepiej przyspiesza"},
+    "opony":  {"name": "Lepsze opony (zimowe/terenowe)", "price": 600,
+               "desc": "auto rzadziej zakopuje się w śniegu i błocie"},
+}
+CARS = {
+    "volt":   {"name": "Volt S", "price": 0, "max_speed": 27, "accel": 16,
+               "grip": 1.0, "desc": "elektryczny sedan, twoje pierwsze auto"},
+    "pickup": {"name": "Volt Pickup 4x4", "price": 2500, "max_speed": 25, "accel": 15,
+               "grip": 2.2, "desc": "terenówka — prawie nie zakopuje się w śniegu/błocie"},
+    "gt":     {"name": "Volt GT Sport", "price": 4000, "max_speed": 34, "accel": 21,
+               "grip": 0.9, "desc": "sportowe auto — bardzo szybkie (uważaj na policję!)"},
+}
+
+# ---------------------------------------------------------------- sąsiedzi: dorabianie
+NEIGHBOUR_JOBS = {
+    "snieg_podjazd": {"name": "Odśnież podjazd sąsiada", "pay": 160, "xp": 20,
+                      "tools": ["lopata_snieg"], "clicks": 4,
+                      "desc": "Łopatą do odśnieżania odkop podjazd (E x4 przy domu)."},
+    "zakupy": {"name": "Przewieź sąsiadowi zakupy", "pay": 180, "xp": 20,
+               "tools": [], "clicks": 0,
+               "desc": "Jedź do sklepu po zakupy i wróć z nimi do sąsiada."},
+    "mycie": {"name": "Umyj auto sąsiada", "pay": 140, "xp": 15,
+              "tools": ["mycie"], "clicks": 4,
+              "desc": "Zestawem do mycia umyj auto sąsiada (E x4 przy domu)."},
+    "kolo": {"name": "Wymień koło w aucie sąsiada", "pay": 260, "xp": 30,
+             "tools": ["lewarek", "klucz_do_kol"], "clicks": 3,
+             "desc": "Lewarek + klucz do kół: podnieś auto, odkręć i dokręć koło (E x3)."},
+}
 
 # ---------------------------------------------------------------- zadania
 # steps: (narzędzie, opis czynności jak w prawdziwym warsztacie)
@@ -110,6 +157,14 @@ class GameState:
     installed_part: str | None = None
     completed: dict = field(default_factory=dict)
     deliveries: int = 0
+    upgrades: list = field(default_factory=list)      # kupione ulepszenia auta
+    owned_cars: list = field(default_factory=lambda: ["volt"])
+    current_car: str = "volt"
+    fine_debt: int = 0        # niezapłacona część mandatów (kasa nie schodzi poniżej 0)
+    tickets: int = 0          # ile mandatów dostałeś
+    stuck_kind: str | None = None   # "snieg" | "bloto" | None
+    dig_progress: int = 0
+    neighbour_jobs_done: int = 0
 
     # ---------------------------------------------------------- pomocnicze
     def missing_tools_for_task(self, task_id: str) -> list:
@@ -314,6 +369,170 @@ class GameState:
             msg += f" Awans na poziom {self.level}!"
         return True, msg
 
+
+    # ---------------------------------------------------------- auto / ulepszenia
+    def car_stats(self) -> dict:
+        """Parametry aktualnego auta z ulepszeniami (prędkość, przyspieszenie, przyczepność)."""
+        car = CARS.get(self.current_car, CARS["volt"])
+        max_speed, accel, grip = car["max_speed"], car["accel"], car["grip"]
+        if "silnik" in self.upgrades:
+            max_speed += 6
+            accel += 5
+        if "opony" in self.upgrades:
+            grip *= 2.0
+        if self.installed_part == "teren":   # opony terenowe z zadania też pomagają
+            grip *= 1.8
+        return {"max_speed": max_speed, "accel": accel, "grip": grip,
+                "max_kmh": round(max_speed * 3.6)}
+
+    def buy_upgrade(self, upgrade_id: str) -> tuple[bool, str]:
+        if upgrade_id not in UPGRADES:
+            return False, "Nie ma takiego ulepszenia."
+        up = UPGRADES[upgrade_id]
+        if upgrade_id in self.upgrades:
+            return False, f"Masz już: {up['name']}."
+        if self.money < up["price"]:
+            return False, (f"Brakuje kasy na {up['name']} ({up['price']} zł). "
+                           "Dorób u sąsiadów albo na zadaniach.")
+        self.money -= up["price"]
+        self.upgrades.append(upgrade_id)
+        return True, f"Kupiono ulepszenie: {up['name']} — {up['desc']}."
+
+    def buy_car(self, car_id: str) -> tuple[bool, str]:
+        if car_id not in CARS:
+            return False, "Nie ma takiego auta."
+        car = CARS[car_id]
+        if car_id in self.owned_cars:
+            return False, f"Masz już auto: {car['name']}."
+        if self.money < car["price"]:
+            return False, (f"Brakuje kasy na {car['name']} ({car['price']} zł). "
+                           "Dorób u sąsiadów, na zadaniach i dostawach.")
+        self.money -= car["price"]
+        self.owned_cars.append(car_id)
+        return True, (f"Kupiono auto: {car['name']}! W garażu naciśnij C, "
+                      "żeby się na nie przesiąść.")
+
+    def select_car(self, car_id: str) -> tuple[bool, str]:
+        if car_id not in self.owned_cars:
+            return False, "Nie masz tego auta — kup je w sklepie."
+        self.current_car = car_id
+        return True, f"Jedziesz teraz autem: {CARS[car_id]['name']}."
+
+    def cycle_car(self) -> tuple[bool, str]:
+        if len(self.owned_cars) < 2:
+            return False, "Masz tylko jedno auto. Drugie kupisz w sklepie."
+        i = self.owned_cars.index(self.current_car) if self.current_car in self.owned_cars else 0
+        return self.select_car(self.owned_cars[(i + 1) % len(self.owned_cars)])
+
+    # ---------------------------------------------------------- śnieg i błoto
+    def hazard_stuck_seconds(self) -> float:
+        """Ile sekund wolnej jazdy w śniegu/błocie, zanim auto się zakopie.
+        Lepsze opony / terenówka = więcej czasu na wyjechanie."""
+        return 1.2 * self.car_stats()["grip"]
+
+    def get_stuck(self, kind: str) -> tuple[bool, str]:
+        if kind not in HAZARDS:
+            return False, "?"
+        if self.stuck_kind:
+            return False, "Już jesteś zakopany!"
+        self.stuck_kind = kind
+        self.dig_progress = 0
+        tool = HAZARDS[kind]["tool"]
+        if tool in self.tools:
+            hint = f"Masz {TOOLS[tool]['name']} — naciskaj E przy aucie, żeby się odkopać."
+        else:
+            hint = (f"Nie masz narzędzia: {TOOLS[tool]['name']} ({TOOLS[tool]['price']} zł "
+                     f"w sklepie). Naciśnij H — pomoc drogowa za {ROADSIDE_HELP_PRICE} zł.")
+        return True, f"Zakopałeś się! Auto utknęło ({HAZARDS[kind]['name']}). {hint}"
+
+    def dig_out(self, tool_id: str | None) -> tuple[bool, str]:
+        """Jedno kopnięcie łopatą. Zwraca (czy wyjechałeś / kopnięcie dobre, komunikat)."""
+        if not self.stuck_kind:
+            return False, "Nie jesteś zakopany."
+        need = HAZARDS[self.stuck_kind]["tool"]
+        if not tool_id or tool_id not in self.tools:
+            return False, (f"Bez narzędzia nie odkopiesz auta! Trzeba: "
+                           f"{TOOLS[need]['name']} ({TOOLS[need]['price']} zł w sklepie). "
+                           f"Albo naciśnij H — pomoc drogowa {ROADSIDE_HELP_PRICE} zł.")
+        if tool_id != need:
+            return False, (f"To nie ta łopata! Tu trzeba: {TOOLS[need]['name']}, "
+                           f"a nie {TOOLS[tool_id]['name']}.")
+        self.dig_progress += 1
+        if self.dig_progress >= DIG_CLICKS:
+            kind = self.stuck_kind
+            self.stuck_kind = None
+            self.dig_progress = 0
+            return True, f"Odkopane! Wyjechałeś z: {HAZARDS[kind]['name']}. Jedź ostrożnie."
+        return True, f"Kopiesz... {self.dig_progress}/{DIG_CLICKS} — jeszcze trochę!"
+
+    def roadside_help(self) -> tuple[bool, str]:
+        if not self.stuck_kind:
+            return False, "Nie jesteś zakopany — pomoc drogowa niepotrzebna."
+        paid = min(self.money, ROADSIDE_HELP_PRICE)
+        self.money -= paid
+        rest = ROADSIDE_HELP_PRICE - paid
+        if rest:
+            self.fine_debt += rest
+        self.stuck_kind = None
+        self.dig_progress = 0
+        msg = f"Pomoc drogowa wyciągnęła auto. Zapłaciłeś {paid} zł."
+        if rest:
+            msg += f" Reszta ({rest} zł) dopisana do długu — zapłać w sklepie."
+        msg += " Kup łopatę w sklepie, będzie taniej!"
+        return True, msg
+
+    # ---------------------------------------------------------- policja i mandaty
+    def speeding_fine(self, speed_kmh: float, police_near: bool) -> tuple[bool, str]:
+        """Mandat tylko, gdy przekraczasz limit i policja jest w zasięgu.
+        Kasa nie schodzi poniżej 0 — reszta mandatu to dług do zapłaty w sklepie."""
+        if speed_kmh <= SPEED_LIMIT_KMH + 5:
+            return False, ""
+        if not police_near:
+            return False, ""
+        paid = min(self.money, FINE_AMOUNT)
+        self.money -= paid
+        rest = FINE_AMOUNT - paid
+        if rest:
+            self.fine_debt += rest
+        self.tickets += 1
+        msg = (f"POLICJA! Jechałeś {int(speed_kmh)} km/h, a limit to {SPEED_LIMIT_KMH} km/h. "
+               f"Mandat {FINE_AMOUNT} zł (zapłacono {paid} zł).")
+        if rest:
+            msg += f" Do zapłaty w sklepie zostało {rest} zł długu."
+        return True, msg
+
+    def pay_debt(self) -> tuple[bool, str]:
+        if self.fine_debt <= 0:
+            return False, "Nie masz długu. Brawo, jeździsz przepisowo!"
+        if self.money <= 0:
+            return False, "Nie masz kasy na spłatę długu. Dorób u sąsiadów (E przy domu sąsiada)."
+        paid = min(self.money, self.fine_debt)
+        self.money -= paid
+        self.fine_debt -= paid
+        if self.fine_debt:
+            return True, f"Zapłacono {paid} zł długu. Zostało {self.fine_debt} zł."
+        return True, f"Dług spłacony w całości ({paid} zł)."
+
+    # ---------------------------------------------------------- sąsiedzi
+    def neighbour_job_missing_tools(self, job_id: str) -> list:
+        return [t for t in NEIGHBOUR_JOBS[job_id]["tools"] if t not in self.tools]
+
+    def do_neighbour_job(self, job_id: str) -> tuple[bool, str]:
+        if job_id not in NEIGHBOUR_JOBS:
+            return False, "Sąsiad nie ma takiej pracy."
+        job = NEIGHBOUR_JOBS[job_id]
+        missing = self.neighbour_job_missing_tools(job_id)
+        if missing:
+            names = ", ".join(f"{TOOLS[t]['name']} ({TOOLS[t]['price']} zł)" for t in missing)
+            return False, f"Do tej pracy brakuje: {names}. Kup w sklepie."
+        self.money += job["pay"]
+        self.neighbour_jobs_done += 1
+        leveled = self.add_xp(job["xp"])
+        msg = f"Praca u sąsiada zrobiona: {job['name']}. +{job['pay']} zł i {job['xp']} XP."
+        if leveled:
+            msg += f" Awans na poziom {self.level}!"
+        return True, msg
+
     def objective_text(self) -> str:
         if self.tutorial_step < 5 and self.phase == "tutorial":
             return TUTORIAL[min(self.tutorial_step, 4)]
@@ -429,9 +648,66 @@ def run_self_test() -> int:
         save_game(s, p)
         s2 = load_game(p)
         assert s2.money == s.money and s2.level == s.level and s2.tools == s.tools
+    # --- śnieg i błoto: zakopanie, zła łopata, odkopanie dobrą
+    ok, msg = s.buy_tool("lopata_snieg"); assert ok, msg
+    ok, msg = s.get_stuck("snieg"); assert ok and "Zakopałeś się" in msg, msg
+    ok, msg = s.dig_out("szpadel")  # nie ma szpadla / zła łopata do śniegu
+    assert not ok and "Łopata do odśnieżania" in msg, msg
+    for _ in range(DIG_CLICKS):
+        ok, msg = s.dig_out("lopata_snieg"); assert ok, msg
+    assert s.stuck_kind is None and "Odkopane" in msg, msg
+    # błoto bez szpadla -> pomoc drogowa (kasa nie schodzi poniżej 0)
+    ok, _ = s.get_stuck("bloto"); assert ok
+    ok, msg = s.dig_out(None); assert not ok and "Szpadel" in msg, msg
+    money_before = s.money
+    ok, msg = s.roadside_help(); assert ok, msg
+    assert s.stuck_kind is None and s.money == money_before - ROADSIDE_HELP_PRICE
+    # --- policja: mandat tylko przy przekroczeniu i policji w zasięgu
+    ok, _ = s.speeding_fine(45, police_near=True); assert not ok      # przepisowo
+    ok, _ = s.speeding_fine(90, police_near=False); assert not ok     # brak policji
+    money_before = s.money
+    ok, msg = s.speeding_fine(90, police_near=True)
+    assert ok and "Mandat" in msg and s.money == money_before - FINE_AMOUNT, msg
+    s.money = 50  # biedny kierowca: reszta mandatu to dług
+    ok, msg = s.speeding_fine(95, police_near=True); assert ok, msg
+    assert s.money == 0 and s.fine_debt == FINE_AMOUNT - 50, (s.money, s.fine_debt)
+    s.money = 500
+    ok, msg = s.pay_debt(); assert ok and s.fine_debt == 0, msg
+    # --- sąsiedzi: praca wymaga narzędzia, płaci kasę
+    ok, msg = s.do_neighbour_job("mycie")  # brak zestawu do mycia
+    assert not ok and "Zestaw do mycia" in msg, msg
+    ok, _ = s.buy_tool("mycie"); assert ok
+    money_before = s.money
+    ok, msg = s.do_neighbour_job("mycie"); assert ok, msg
+    assert s.money == money_before + NEIGHBOUR_JOBS["mycie"]["pay"]
+    ok, msg = s.do_neighbour_job("snieg_podjazd"); assert ok, msg  # łopata już jest
+    # --- ulepszenia i drugie auto
+    grip_before = s.car_stats()["grip"]
+    while s.money < UPGRADES["opony"]["price"]:
+        s.delivery_job()
+    ok, msg = s.buy_upgrade("opony"); assert ok, msg
+    assert s.car_stats()["grip"] > grip_before
+    assert s.hazard_stuck_seconds() > 1.2
+    ok, msg = s.buy_car("pickup")
+    if not ok:  # dorób u sąsiadów / na dostawach, jak gracz
+        while s.money < CARS["pickup"]["price"]:
+            s.do_neighbour_job("zakupy")
+        ok, msg = s.buy_car("pickup")
+    assert ok, msg
+    ok, msg = s.cycle_car(); assert ok and s.current_car == "pickup", msg
+    assert s.car_stats()["grip"] >= 2.2  # terenówka + lepsze opony
+    # zapis z nowymi polami
+    with tempfile.TemporaryDirectory() as tmp:
+        p = Path(tmp) / "save.json"
+        save_game(s, p)
+        s3 = load_game(p)
+        assert s3.current_car == "pickup" and "opony" in s3.upgrades
+        assert s3.tickets == s.tickets and s3.neighbour_jobs_done == s.neighbour_jobs_done
     print("CarEdit self-test OK: samouczek, sklep, narzędzia, montaż, praca, "
-          f"sprzedaż, zapis. Kasa={s.money} zł, poziom={s.level}, "
-          f"narzędzi={len(s.tools)}")
+          "sprzedaż, śnieg/błoto i łopaty, policja i mandaty, sąsiedzi, "
+          f"ulepszenia i auto, zapis. Kasa={s.money} zł, poziom={s.level}, "
+          f"narzędzi={len(s.tools)}, mandatów={s.tickets}, "
+          f"prac u sąsiadów={s.neighbour_jobs_done}")
     return 0
 
 

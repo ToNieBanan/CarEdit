@@ -62,6 +62,18 @@ def snow():
     img.save(ASSETS / "snow.png")
 
 
+def mud():
+    img = Image.new("RGB", (512, 512), (92, 68, 44))
+    noise(img, 16)
+    d = ImageDraw.Draw(img)
+    for _ in range(26):  # kałuże błota
+        x, y = random.randint(0, 440), random.randint(0, 440)
+        r = random.randint(24, 70)
+        d.ellipse([x, y, x + r * 2, y + r], fill=(70, 52, 36))
+        d.ellipse([x + 8, y + 5, x + r, y + r // 2], fill=(112, 92, 66))
+    img.save(ASSETS / "mud.png")
+
+
 def facade(name, wall, lit_ratio=0.35):
     img = Image.new("RGB", (512, 512), wall)
     noise(img, 6)
@@ -121,11 +133,13 @@ def icon():
 
 
 if __name__ == "__main__":
-    asphalt(); concrete(); grass(); snow(); garage_wall()
+    asphalt(); concrete(); grass(); snow(); mud(); garage_wall()
     facade("facade1.png", (150, 128, 110))
     facade("facade2.png", (112, 122, 140))
     facade("facade3.png", (168, 156, 140))
     sign("sign_shop.png", "SKLEP AUTO-CZĘŚCI", (16, 92, 52))
     sign("sign_garage.png", "GARAŻ CarEdit", (24, 34, 56), (255, 193, 7))
+    sign("sign_police.png", "POLICJA", (18, 52, 140))
+    sign("sign_neighbour.png", "SĄSIAD - praca", (120, 70, 160))
     icon()
     print("assets:", sorted(p.name for p in ASSETS.iterdir()))
