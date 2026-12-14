@@ -114,7 +114,7 @@ static func build_wheel(parent: Node3D, pos: Vector3, side: float, sport: bool) 
 	torus.material = rim_m
 	rim.mesh = torus
 	rim.position = Vector3(rim_x, 0, 0)
-	rim.rotation = Vector3(0, PI / 2.0, 0)
+	rim.rotation = Vector3(0, 0, PI / 2.0)
 	spin.add_child(rim)
 	for i in range(5):
 		var a := TAU * float(i) / 5.0
@@ -145,10 +145,10 @@ static func build(car_id: String, paint: Color, dirty: bool = false, rust: bool 
 		body_y = 0.52
 	elif teslo:
 		length = 4.7
-	var paint_m := mat(paint.darkened(0.18) if dirty else paint, 0.85, 0.32 if not dirty else 0.65)
+	var paint_m := mat(paint.darkened(0.18) if dirty else paint, 0.35, 0.38 if not dirty else 0.65)
 	var dark_m := mat(Color(0.08, 0.08, 0.1), 0.3, 0.8)
 	var chrome_m := mat(Color(0.8, 0.84, 0.9), 0.95, 0.18)
-	var glass_m := mat(Color(0.55, 0.8, 0.95, 0.16), 0.4, 0.08)
+	var glass_m := mat(Color(0.35, 0.62, 0.85, 0.5), 0.4, 0.08)
 	var interior_m := mat(Color(0.13, 0.13, 0.16), 0.0, 0.9)
 	var seat_m := mat(Color(0.2, 0.18, 0.22) if not sport else Color(0.45, 0.08, 0.08), 0.0, 0.85)
 	var body := Node3D.new()
@@ -190,7 +190,7 @@ static func build(car_id: String, paint: Color, dirty: bool = false, rust: bool 
 	var roof_y := body_y + 1.18
 	if sport:
 		roof_y = body_y + 0.95
-	box(body, Vector3(0, roof_y, cabin_z), Vector3(width - 0.34, 0.08, cabin_len - 0.55), paint_m, "Dach")
+	box(body, Vector3(0, roof_y, cabin_z), Vector3(width - 0.26, 0.1, cabin_len - 0.45), paint_m, "Dach")
 	box(body, Vector3(0, roof_y - 0.055, cabin_z), Vector3(width - 0.4, 0.03, cabin_len - 0.6), mat(Color(0.82, 0.8, 0.76), 0, 0.95), "Podsufitka")
 	# Szyba przednia i tylna — pochylone, przezroczyste.
 	box(body, Vector3(0, (body_y + 0.32 + roof_y) / 2.0, cabin_z - cabin_len / 2.0 + 0.18), Vector3(width - 0.4, 0.72, 0.03), glass_m, "SzybaPrzednia", Vector3(-0.42, 0, 0))
@@ -201,10 +201,15 @@ static func build(car_id: String, paint: Color, dirty: bool = false, rust: bool 
 		box(body, Vector3(sx * (width / 2.0 - 0.2), (body_y + 0.32 + roof_y) / 2.0, cabin_z - cabin_len / 2.0 + 0.22), Vector3(0.055, 0.85, 0.07), paint_m, "SlupekA", Vector3(-0.42, 0, 0))
 		box(body, Vector3(sx * (width / 2.0 - 0.2), (body_y + 0.32 + roof_y) / 2.0, cabin_z + 0.35), Vector3(0.055, 0.75, 0.07), paint_m, "SlupekB")
 		# Lusterka z kierunkowskazem, osadzone na drzwiach.
-		box(body, Vector3(sx * (width / 2.0 + 0.09), body_y + 0.48, cabin_z - cabin_len / 2.0 + 0.3), Vector3(0.16, 0.05, 0.06), paint_m, "RamieLusterka")
-		box(body, Vector3(sx * (width / 2.0 + 0.2), body_y + 0.5, cabin_z - cabin_len / 2.0 + 0.3), Vector3(0.07, 0.17, 0.26), paint_m, "Lusterko")
-		box(body, Vector3(sx * (width / 2.0 + 0.24), body_y + 0.5, cabin_z - cabin_len / 2.0 + 0.3), Vector3(0.015, 0.13, 0.22), chrome_m, "SzkloLusterka")
+		box(body, Vector3(sx * (width / 2.0 + 0.05), body_y + 0.48, cabin_z - cabin_len / 2.0 + 0.3), Vector3(0.26, 0.05, 0.06), paint_m, "RamieLusterka")
+		box(body, Vector3(sx * (width / 2.0 + 0.18), body_y + 0.5, cabin_z - cabin_len / 2.0 + 0.3), Vector3(0.07, 0.17, 0.26), paint_m, "Lusterko")
+		box(body, Vector3(sx * (width / 2.0 + 0.18), body_y + 0.5, cabin_z - cabin_len / 2.0 + 0.44), Vector3(0.06, 0.13, 0.015), chrome_m, "SzkloLusterka")
 		box(body, Vector3(sx * (width / 2.0 + 0.2), body_y + 0.42, cabin_z - cabin_len / 2.0 + 0.17), Vector3(0.06, 0.035, 0.02), mat(Color(1, 0.55, 0.05), 0, 0.3, 0.7), "KierunkowskazLusterka")
+	for sx in [-1.0, 1.0]:
+		box(body, Vector3(sx * (width / 2.0 - 0.2), (body_y + 0.32 + roof_y) / 2.0, cabin_z + cabin_len / 2.0 - 0.2), Vector3(0.07, 0.85, 0.1), paint_m, "SlupekC", Vector3(0.38, 0, 0))
+		box(body, Vector3(sx * (width / 2.0 - 0.03), body_y + 0.42, cabin_z + 0.1), Vector3(0.06, 0.24, cabin_len - 0.35), paint_m, "GornyPanelDrzwi")
+	box(body, Vector3(0, body_y + 0.42, cabin_z + cabin_len / 2.0 - 0.02), Vector3(width - 0.3, 0.26, 0.08), paint_m, "PanelTylnyKabiny")
+	box(body, Vector3(0, roof_y - 0.06, cabin_z - cabin_len / 2.0 + 0.42), Vector3(width - 0.34, 0.09, 0.09), paint_m, "BelkaSzybyPrzedniej")
 	# Drzwi kierowcy (otwierane przy wsiadaniu) — panel na zawiasie z przodu.
 	var door_l := Node3D.new()
 	door_l.name = "DrzwiKierowcy"
@@ -282,7 +287,7 @@ static func build(car_id: String, paint: Color, dirty: bool = false, rust: bool 
 			at.material = dark_m
 			arch.mesh = at
 			arch.position = Vector3(sx * (width / 2.0 - 0.02), 0.36, wz)
-			arch.rotation = Vector3(0, PI / 2.0, 0)
+			arch.rotation = Vector3(0, 0, PI / 2.0)
 			body.add_child(arch)
 			box(body, Vector3(sx * (width / 2.0 - 0.16), 0.42, wz), Vector3(0.1, 0.72, 0.86), mat(Color(0.04, 0.04, 0.05), 0, 1), "WnekaNadkola")
 			var w := build_wheel(root, Vector3(sx * (width / 2.0 - 0.02), 0.345, wz), sx, sport)
@@ -291,59 +296,62 @@ static func build(car_id: String, paint: Color, dirty: bool = false, rust: bool 
 	# Wnętrze: deska, zegary, ekran, kierownica, fotele, pasy, dźwignia.
 	var dash_z := cabin_z - cabin_len / 2.0 + 0.42
 	box(body, Vector3(0, body_y + 0.24, dash_z), Vector3(width - 0.36, 0.22, 0.42), interior_m, "DeskaRozdzielcza")
-	box(body, Vector3(0, body_y + 0.38, dash_z + 0.05), Vector3(width - 0.4, 0.06, 0.4), interior_m, "DeskaGora")
+	box(body, Vector3(0, body_y + 0.33, dash_z + 0.02), Vector3(width - 0.4, 0.05, 0.36), interior_m, "DeskaGora")
 	for sx in [-1.0, 1.0]:
 		for k in range(2):
-			box(body, Vector3(sx * (0.32 + float(k) * 0.34), body_y + 0.5, dash_z + 0.22), Vector3(0.24, 0.07, 0.02), dark_m, "Nawiew")
+			box(body, Vector3(sx * (0.32 + float(k) * 0.34), body_y + 0.3, dash_z + 0.22), Vector3(0.24, 0.07, 0.02), dark_m, "Nawiew")
+	box(body, Vector3(-0.39, body_y + 0.5, dash_z + 0.16), Vector3(0.72, 0.3, 0.14), interior_m, "ObudowaZegarow")
 	var needles: Array = []
 	for gx in [-0.58, -0.2]:
-		cyl(body, Vector3(gx, body_y + 0.4, dash_z + 0.22), 0.115, 0.035, mat(Color(0.06, 0.06, 0.09), 0.2, 0.5), "Zegar", Vector3(PI / 2.0, 0, 0), 28)
+		cyl(body, Vector3(gx, body_y + 0.5, dash_z + 0.22), 0.105, 0.035, mat(Color(0.06, 0.06, 0.09), 0.2, 0.5), "Zegar", Vector3(PI / 2.0, 0, 0), 28)
 		for t in range(9):
 			var a := deg_to_rad(-225.0 + float(t) * 33.75)
-			box(body, Vector3(gx + sin(a) * 0.115, body_y + 0.4 + cos(a) * 0.09, dash_z + 0.245), Vector3(0.012, 0.035, 0.008), mat(Color.WHITE, 0, 0.4, 0.4), "PodzialkaZegara", Vector3(0, 0, -a))
+			box(body, Vector3(gx + sin(a) * 0.088, body_y + 0.5 + cos(a) * 0.088, dash_z + 0.245), Vector3(0.012, 0.03, 0.008), mat(Color.WHITE, 0, 0.4, 0.4), "PodzialkaZegara", Vector3(0, 0, -a))
 		var needle := Node3D.new()
 		needle.name = "Wskazowka"
-		needle.position = Vector3(gx, body_y + 0.4, dash_z + 0.25)
+		needle.position = Vector3(gx, body_y + 0.5, dash_z + 0.25)
 		body.add_child(needle)
-		box(needle, Vector3(0, 0.055, 0), Vector3(0.016, 0.13, 0.008), mat(Color(1, 0.25, 0.1), 0, 0.4, 0.8), "Igla")
+		box(needle, Vector3(0, 0.045, 0), Vector3(0.016, 0.1, 0.008), mat(Color(1, 0.25, 0.1), 0, 0.4, 0.8), "Igla")
 		needle.rotation.z = deg_to_rad(225.0)
 		needles.append(needle)
-	label(body, Vector3(-0.58, body_y + 0.29, dash_z + 0.25), "km/h", 36, Color(0.8, 0.9, 1))
-	label(body, Vector3(-0.2, body_y + 0.29, dash_z + 0.25), "obr/min" if car_id == "golfik" else "kW", 36, Color(0.8, 0.9, 1))
+	label(body, Vector3(-0.58, body_y + 0.43, dash_z + 0.25), "km/h", 28, Color(0.8, 0.9, 1))
+	label(body, Vector3(-0.2, body_y + 0.43, dash_z + 0.25), "obr/min" if car_id == "golfik" else "kW", 28, Color(0.8, 0.9, 1))
 	# Ekran środkowy z mapą.
 	var has_screen := car_id != "golfik"
 	var nav_label: Label3D = null
 	if has_screen:
-		box(body, Vector3(0.3, body_y + 0.5, dash_z + 0.24), Vector3(0.46, 0.3, 0.05), dark_m, "EkranRamka")
-		box(body, Vector3(0.3, body_y + 0.5, dash_z + 0.27), Vector3(0.42, 0.26, 0.012), mat(Color(0.08, 0.25, 0.4), 0, 0.3, 0.9), "Ekran")
-		nav_label = label(body, Vector3(0.3, body_y + 0.5, dash_z + 0.285), "MAPA\nNAWIGACJA", 26, Color(0.75, 0.95, 1))
+		box(body, Vector3(0.3, body_y + 0.52, dash_z + 0.2), Vector3(0.46, 0.3, 0.06), dark_m, "EkranRamka")
+		box(body, Vector3(0.3, body_y + 0.52, dash_z + 0.235), Vector3(0.42, 0.26, 0.012), mat(Color(0.08, 0.25, 0.4), 0, 0.3, 0.9), "Ekran")
+		nav_label = label(body, Vector3(0.3, body_y + 0.52, dash_z + 0.25), "MAPA\nNAWIGACJA", 26, Color(0.75, 0.95, 1))
 	else:
 		# Grat nie ma ekranu: tylko radio i miejsce na uchwyt telefonu.
-		box(body, Vector3(0.28, body_y + 0.4, dash_z + 0.18), Vector3(0.42, 0.16, 0.04), dark_m, "RadioGrata")
-		label(body, Vector3(0.28, body_y + 0.4, dash_z + 0.21), "RADIO FM", 28, Color(0.9, 0.8, 0.5))
+		box(body, Vector3(0.28, body_y + 0.42, dash_z + 0.2), Vector3(0.42, 0.18, 0.05), dark_m, "RadioGrata")
+		label(body, Vector3(0.28, body_y + 0.42, dash_z + 0.235), "RADIO FM", 28, Color(0.9, 0.8, 0.5))
 	var phone_mount := Node3D.new()
 	phone_mount.name = "UchwytTelefonu"
-	phone_mount.position = Vector3(-0.05, body_y + 0.52, dash_z + 0.3)
+	phone_mount.position = Vector3(-0.02, body_y + 0.56, dash_z + 0.28)
 	phone_mount.rotation.x = -0.28
 	body.add_child(phone_mount)
 	box(phone_mount, Vector3(0, -0.1, -0.02), Vector3(0.05, 0.12, 0.05), dark_m, "NozkaUchwytu")
 	# Kierownica na kolumnie.
 	var steering := Node3D.new()
 	steering.name = "Kierownica"
-	steering.position = Vector3(-0.39, body_y + 0.5, dash_z + 0.44)
+	steering.position = Vector3(-0.39, body_y + 0.56, dash_z + 0.42)
+	cyl(body, Vector3(-0.39, body_y + 0.5, dash_z + 0.3), 0.035, 0.3, interior_m, "KolumnaKierownicy", Vector3(PI / 2.0 - 0.31, 0, 0), 12)
 	steering.rotation.x = deg_to_rad(-18)
 	body.add_child(steering)
 	var wheel_rim := MeshInstance3D.new()
 	var wt := TorusMesh.new()
-	wt.inner_radius = 0.145
-	wt.outer_radius = 0.18
+	wt.inner_radius = 0.125
+	wt.outer_radius = 0.155
 	wt.rings = 32
 	wt.ring_segments = 10
 	wt.material = interior_m
 	wheel_rim.mesh = wt
+	wheel_rim.rotation.x = PI / 2.0
 	steering.add_child(wheel_rim)
-	box(steering, Vector3(0, 0, 0), Vector3(0.3, 0.06, 0.05), interior_m, "RamieKierownicy")
-	box(steering, Vector3(0, -0.09, 0), Vector3(0.07, 0.18, 0.05), interior_m, "RamieKierownicy")
+	box(steering, Vector3(0, 0, 0), Vector3(0.26, 0.055, 0.045), interior_m, "RamieKierownicy")
+	box(steering, Vector3(0, -0.075, 0), Vector3(0.065, 0.15, 0.045), interior_m, "RamieKierownicy")
 	cyl(steering, Vector3(0, 0, 0.03), 0.055, 0.04, chrome_m, "LogoKierownicy", Vector3(PI / 2.0, 0, 0), 18)
 	# Fotele z zagłówkami, pasy, tunel z dźwignią P R N D, pedały.
 	for sx in [-1.0, 1.0]:
@@ -354,21 +362,22 @@ static func build(car_id: String, paint: Color, dirty: bool = false, rust: bool 
 		box(body, Vector3(seat_x + sx * 0.2, body_y + 0.45, cabin_z + 0.62), Vector3(0.055, 0.66, 0.02), mat(Color(0.08, 0.08, 0.1), 0, 0.9), "PasBezpieczenstwa", Vector3(0.14, 0, sx * 0.35))
 	box(body, Vector3(0, body_y + 0.05, cabin_z + 0.95), Vector3(width - 0.5, 0.45, 0.35), seat_m, "KanapaTylna")
 	box(body, Vector3(0, body_y + 0.12, dash_z + 0.55), Vector3(0.3, 0.24, 0.85), interior_m, "TunelSrodkowy")
+	cyl(body, Vector3(-0.14, body_y + 0.26, dash_z + 0.62), 0.09, 0.1, dark_m, "MieszekDzwigni")
 	var lever := Node3D.new()
 	lever.name = "DzwigniaBiegow"
-	lever.position = Vector3(0, body_y + 0.24, dash_z + 0.62)
+	lever.position = Vector3(-0.14, body_y + 0.24, dash_z + 0.62)
 	body.add_child(lever)
-	cyl(lever, Vector3(0, 0.09, 0), 0.022, 0.2, chrome_m, "Drazek", Vector3(0.25, 0, 0), 10)
-	sphere(lever, Vector3(0, 0.2, -0.025), 0.045, interior_m, "Galka")
+	cyl(lever, Vector3(0, 0.06, 0), 0.02, 0.14, chrome_m, "Drazek", Vector3(0.25, 0, 0), 10)
+	sphere(lever, Vector3(0, 0.14, -0.018), 0.04, interior_m, "Galka")
 	label(body, Vector3(0, body_y + 0.27, dash_z + 0.86), "P R N D", 40, Color(0.9, 0.95, 1), Vector3(-PI / 2.6, 0, 0))
 	for px in [-0.52, -0.34]:
 		box(body, Vector3(px, body_y - 0.18, dash_z + 0.18), Vector3(0.11, 0.2, 0.03), dark_m, "Pedal", Vector3(-0.5, 0, 0))
 	# Osłony przeciwsłoneczne i lusterko wsteczne.
 	for sx in [-1.0, 1.0]:
 		box(body, Vector3(sx * 0.42, roof_y - 0.08, cabin_z - cabin_len / 2.0 + 0.5), Vector3(0.46, 0.025, 0.18), mat(Color(0.8, 0.78, 0.72), 0, 0.95), "OslonaPrzeciwsloneczna", Vector3(0.5, 0, 0))
-	box(body, Vector3(0, roof_y - 0.07, cabin_z - cabin_len / 2.0 + 0.45), Vector3(0.045, 0.16, 0.045), dark_m, "NozkaLusterka")
-	box(body, Vector3(0, roof_y - 0.18, cabin_z - cabin_len / 2.0 + 0.45), Vector3(0.3, 0.09, 0.025), dark_m, "LusterkoWsteczne")
-	box(body, Vector3(0, roof_y - 0.18, cabin_z - cabin_len / 2.0 + 0.475), Vector3(0.27, 0.07, 0.008), chrome_m, "SzkloWsteczne")
+	box(body, Vector3(0, roof_y - 0.12, cabin_z - cabin_len / 2.0 + 0.45), Vector3(0.06, 0.24, 0.06), dark_m, "NozkaLusterka")
+	box(body, Vector3(0, roof_y - 0.28, cabin_z - cabin_len / 2.0 + 0.45), Vector3(0.32, 0.11, 0.03), dark_m, "LusterkoWsteczne")
+	box(body, Vector3(0, roof_y - 0.28, cabin_z - cabin_len / 2.0 + 0.475), Vector3(0.29, 0.085, 0.008), chrome_m, "SzkloWsteczne")
 	return {
 		"root": root, "body": body, "wheels": wheels, "spins": spins,
 		"steering": steering, "door_l": door_l, "hood": hood, "trunk": trunk,

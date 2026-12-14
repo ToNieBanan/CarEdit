@@ -69,7 +69,7 @@ var dig_count: int = 0
 var player: Node3D
 var player_pos: Vector3 = Vector3(-43, 0, 12)
 var player_yaw: float = 0.0
-var pitch: float = -0.07
+var pitch: float = -0.13
 var shot_mode: bool = false
 var in_car: bool = true
 var fpp: bool = true
@@ -90,6 +90,11 @@ var mud_zones: Array = []
 var garage_table_node: Node3D
 var build_car_node: Node3D
 var carried_node: Node3D
+var action_prop: Node3D
+var action_prop_kind: String = ""
+var auto_doors: Array = []
+var touch_held: Dictionary = {}
+var touch_layer: CanvasLayer
 var sequence: Dictionary = {} # animowana czynność {t, dur, kind, data}
 var menu_open: bool = false
 var tasks_visible: bool = true
@@ -205,7 +210,7 @@ func build_environment() -> void:
 	sun.directional_shadow_max_distance = 220.0
 	add_child(sun)
 	camera = Camera3D.new()
-	camera.fov = 68.0
+	camera.fov = 74.0
 	camera.far = 500.0
 	add_child(camera)
 
@@ -229,15 +234,20 @@ func build_city() -> void:
 		box(world, Vector3(58, 0.045, z), Vector3(0.22, 0.02, 2.6), line_m, "LiniaDrogi")
 	# Zaspy śniegu i błoto na drodze (zaklinowanie).
 	var snow_m := mat(Color(0.95, 0.97, 1), 0, 0.85)
-	for p in [Vector3(16, 0, 4.6), Vector3(-68, 0, -4.6), Vector3(62.5, 0, -38)]:
+	for p in [Vector3(16, 0, 9.2), Vector3(-68, 0, -9.2), Vector3(67.5, 0, -38)]:
 		snow_zones.append(p)
-		Factory.sphere(world, p + Vector3(0, 0.02, 0), 1.9, snow_m, "Zaspa", Vector3(1.5, 0.3, 0.9))
-		sign_label(world, p + Vector3(0, 1.6, 4.6), "⚠ GŁĘBOKI ŚNIEG", 56, Color(0.2, 0.4, 0.9))
+		Factory.sphere(world, p + Vector3(0, 0.05, 0), 1.5, snow_m, "Zaspa", Vector3(1.4, 0.42, 1.0))
+		Factory.sphere(world, p + Vector3(1.3, 0.02, 0.5), 1.0, snow_m, "Zaspa", Vector3(1.2, 0.4, 0.9))
+		Factory.sphere(world, p + Vector3(-1.2, 0.02, -0.4), 0.9, snow_m, "Zaspa", Vector3(1.1, 0.38, 0.9))
+		cyl(world, p + Vector3(0, 0.75, 2.2 if p.z > 0 else -2.2), 0.04, 1.5, mat(Color(0.4, 0.42, 0.46), 0.7, 0.4), "SlupekZnaku")
+		sign_label(world, p + Vector3(0, 1.7, 2.2 if p.z > 0 else -2.2), "⚠ GŁĘBOKI ŚNIEG", 56, Color(0.2, 0.4, 0.9))
 	var mud_m := mat(Color(0.32, 0.22, 0.13), 0, 1)
-	for p in [Vector3(-24, 0, -2.5), Vector3(58, 0, 34)]:
+	for p in [Vector3(-24, 0, -9.2), Vector3(67.5, 0, 34)]:
 		mud_zones.append(p)
-		cyl(world, p + Vector3(0, 0.05, 0), 3.0, 0.08, mud_m, "Bloto")
-		sign_label(world, p + Vector3(0, 1.6, 4.8), "⚠ BŁOTO", 56, Color(0.5, 0.3, 0.1))
+		cyl(world, p + Vector3(0, 0.04, 0), 2.6, 0.08, mud_m, "Bloto")
+		cyl(world, p + Vector3(0.8, 0.09, 0.4), 1.1, 0.04, mat(Color(0.42, 0.3, 0.18), 0, 0.7), "KaluzaBlota")
+		cyl(world, p + Vector3(0, 0.75, -2.4), 0.04, 1.5, mat(Color(0.4, 0.42, 0.46), 0.7, 0.4), "SlupekZnaku")
+		sign_label(world, p + Vector3(0, 1.7, -2.4), "⚠ BŁOTO", 56, Color(0.5, 0.3, 0.1))
 	# Drzewa STOJĄCE NA ZIEMI: pień od y=0 do korony.
 	var trunk_m := mat(Color(0.35, 0.22, 0.12), 0, 1)
 	var leaf_m := mat(Color(0.18, 0.55, 0.22), 0, 0.9)
@@ -358,7 +368,8 @@ func build_shop(world: Node3D) -> void:
 	for wx in [-8.5, -5.5, 5.5, 8.5]:
 		box(world, POS_SHOP + Vector3(wx, 2.4, 9.05), Vector3(2.7, 3.6, 0.07), shop_glass, "WitrynaSklepu")
 	for sx in [-1.0, 1.0]:
-		box(world, POS_SHOP + Vector3(sx * 1.95, 1.6, 9.05), Vector3(1.15, 3.2, 0.07), shop_glass, "DrzwiAutomatyczneSklepu")
+		var sd := box(world, POS_SHOP + Vector3(sx * 0.85, 1.6, 9.05), Vector3(1.15, 3.2, 0.07), shop_glass, "DrzwiAutomatyczneSklepu")
+		auto_doors.append({"node": sd, "closed_x": POS_SHOP.x + sx * 0.85, "open_x": POS_SHOP.x + sx * 1.95, "center": POS_SHOP + Vector3(0, 0, 9.05)})
 	# Koszyki przy wejściu.
 	for i in range(3):
 		box(world, POS_SHOP + Vector3(3.2, 0.35 + float(i) * 0.32, 7.6), Vector3(0.62, 0.3, 0.45), mat(Color(0.9, 0.25, 0.15), 0.3, 0.6), "KoszykSklepowy")
@@ -381,11 +392,15 @@ func build_shop(world: Node3D) -> void:
 		var row := di / 4
 		var base := POS_SHOP + Vector3(-9.6 + float(col) * 6.4, 0, -5.2 + float(row) * 7.6)
 		# Regał: 3 półki.
+		box(world, base + Vector3(0, 1.32, -0.44), Vector3(5.6, 2.64, 0.06), mat(Color(0.9, 0.9, 0.88), 0, 0.85), "PlecyRegalu")
 		for lvl in range(3):
 			box(world, base + Vector3(0, 0.45 + float(lvl) * 0.85, 0), Vector3(5.6, 0.08, 0.9), shelf_m, "Polka")
+			# Szyna cenowa przyklejona do przedniej krawędzi półki.
+			box(world, base + Vector3(0, 0.45 + float(lvl) * 0.85, 0.47), Vector3(5.6, 0.2, 0.04), mat(Color(1, 0.92, 0.55), 0, 0.6), "SzynaCenowa")
 		for sx in [-1.0, 1.0]:
 			box(world, base + Vector3(sx * 2.75, 1.3, 0), Vector3(0.1, 2.6, 0.9), shelf_m, "RegalBok")
-		sign_label(world, base + Vector3(0, 3.05, 0.55), dept, 52, Color(1, 0.92, 0.4))
+		box(world, base + Vector3(0, 2.82, 0.3), Vector3(3.4, 0.44, 0.06), mat(Color(0.16, 0.3, 0.55), 0, 0.6), "TablicaDzialu")
+		sign_label(world, base + Vector3(0, 2.82, 0.36), dept, 76, Color(1, 0.95, 0.6))
 		colliders.append(Rect2(base.x - 2.9, base.z - 0.55, 5.8, 1.1))
 		var dept_items: Array = by_dept.get(dept, [])
 		for ii in range(dept_items.size()):
@@ -397,8 +412,11 @@ func build_shop(world: Node3D) -> void:
 			node.position = p
 			world.add_child(node)
 			var c := Color.from_hsv(rng2.randf(), 0.65, 0.9)
+			node.scale = Vector3.ONE * 1.18
 			shop_item_visual(node, it, dept, c)
-			sign_label(node, Vector3(0, -0.38, 0.52), "%d zł" % int(it.get("cena", 0)), 34, Color(0.85, 0.1, 0.1))
+			# Etykieta ceny przyklejona do szyny cenowej półki (nie lewituje).
+			box(node, Vector3(0, -0.27, 0.5), Vector3(0.78, 0.24, 0.03), mat(Color.WHITE, 0, 0.55), "EtykietaCeny")
+			sign_label(node, Vector3(0, -0.27, 0.53), "%d zł" % int(it.get("cena", 0)), 64, Color(0.75, 0.05, 0.05))
 			shop_shelf_items.append({"pos": p, "item": it, "node": node})
 	# Kasa z kasjerem.
 	var till := POS_SHOP + Vector3(8.6, 0, 6.6)
@@ -428,11 +446,11 @@ func shop_item_visual(node: Node3D, it: Dictionary, dept: String, c: Color) -> v
 			cyl(node, Vector3(-0.24 + float(i) * 0.16, 0.38, 0), 0.045, 0.1, dark, "SwiecaSilnika")
 		cyl(node, Vector3(0.38, 0, 0), 0.14, 0.08, metal, "KoloPasowe", Vector3(0, 0, PI / 2.0))
 	elif dept == "KOŁA I OPONY" or id.contains("opon") or id.contains("felg") or id.contains("kolo"):
-		cyl(node, Vector3.ZERO, 0.32, 0.24, mat(Color(0.05, 0.05, 0.06), 0, 0.95), "OponaNaPolce", Vector3(0, 0, PI / 2.0), 28)
-		cyl(node, Vector3(0.1, 0, 0), 0.19, 0.05, mat(Color(0.82, 0.85, 0.9), 0.9, 0.22), "FelgaNaPolce", Vector3(0, 0, PI / 2.0), 24)
+		cyl(node, Vector3.ZERO, 0.32, 0.24, mat(Color(0.05, 0.05, 0.06), 0, 0.95), "OponaNaPolce", Vector3(PI / 2.0, 0, 0), 28)
+		cyl(node, Vector3(0, 0, 0.1), 0.19, 0.05, mat(Color(0.82, 0.85, 0.9), 0.9, 0.22), "FelgaNaPolce", Vector3(PI / 2.0, 0, 0), 24)
 		for i in range(5):
 			var a := TAU * float(i) / 5.0
-			box(node, Vector3(0.13, sin(a) * 0.1, cos(a) * 0.1), Vector3(0.04, 0.2, 0.06), metal, "RamieFelgi", Vector3(a + PI / 2.0, 0, 0))
+			box(node, Vector3(sin(a) * 0.1, cos(a) * 0.1, 0.13), Vector3(0.06, 0.2, 0.04), metal, "RamieFelgi", Vector3(0, 0, -a))
 	elif dept == "HAMULCE" or id.contains("hamul") or id.contains("tarcz"):
 		cyl(node, Vector3.ZERO, 0.27, 0.045, mat(Color(0.68, 0.7, 0.74), 0.95, 0.3), "TarczaHamulcowa", Vector3(PI / 2.0, 0, 0), 32)
 		for i in range(8):
@@ -450,6 +468,7 @@ func shop_item_visual(node: Node3D, it: Dictionary, dept: String, c: Color) -> v
 		torus.outer_radius = 0.24
 		torus.material = dark
 		rim.mesh = torus
+		rim.rotation.x = PI / 2.0
 		node.add_child(rim)
 		box(node, Vector3.ZERO, Vector3(0.42, 0.07, 0.05), dark, "RamieKierownicy")
 	elif id.contains("mlotek") or name_l.contains("młotek"):
@@ -510,16 +529,25 @@ func build_bank(world: Node3D) -> void:
 		box(world, POS_BANK + Vector3(wx, 2.6, 6.55), Vector3(1.9, 3.2, 0.08), glass, "WitrynaBanku")
 	# Automatyczne drzwi rozsuwane (otwarte panele po bokach).
 	for sx in [-1.0, 1.0]:
-		box(world, POS_BANK + Vector3(sx * 1.75, 1.55, 6.55), Vector3(1.1, 3.1, 0.07), glass, "DrzwiBanku")
+		var bd := box(world, POS_BANK + Vector3(sx * 0.8, 1.55, 6.55), Vector3(1.1, 3.1, 0.07), glass, "DrzwiBanku")
+		auto_doors.append({"node": bd, "closed_x": POS_BANK.x + sx * 0.8, "open_x": POS_BANK.x + sx * 1.75, "center": POS_BANK + Vector3(0, 0, 6.55)})
 	# Wnętrze: lada, okienko, pracownik, poczekalnia, plakat.
 	var counter := POS_BANK + Vector3(0, 0, -3.4)
 	box(world, counter + Vector3(0, 0.6, 0), Vector3(7, 1.2, 1.1), mat(Color(0.45, 0.3, 0.16), 0, 0.7), "LadaBanku", Vector3.ZERO, true)
 	box(world, counter + Vector3(0, 2.1, 0), Vector3(7, 1.7, 0.06), glass, "SzybaOkienka")
-	sign_label(world, counter + Vector3(0, 3.5, 0.4), "OKIENKO — POŻYCZKI", 84, Color(0.15, 0.6, 0.3))
+	box(world, counter + Vector3(0, 3.35, 0.35), Vector3(4.6, 0.62, 0.07), mat(Color(0.14, 0.4, 0.26), 0, 0.6), "TablicaOkienka")
+	sign_label(world, counter + Vector3(0, 3.35, 0.42), "OKIENKO — POŻYCZKI", 76, Color(1, 0.98, 0.85))
 	var banker := make_person(world, counter + Vector3(0, 0, -1.2), Color(0.15, 0.25, 0.55))
 	sign_label(banker, Vector3(0, 2.25, 0), "Witam w banku! Pożyczka z umową i terminem.", 50, Color.WHITE)
 	for i in range(4):
-		box(world, POS_BANK + Vector3(-5.5 + float(i) * 1.4, 0.45, 3.4), Vector3(0.9, 0.12, 0.9), mat(Color(0.25, 0.45, 0.75), 0, 0.8), "KrzesloPoczekalni")
+		var chair := POS_BANK + Vector3(6.2, 0, -1.5 + float(i) * 1.4)
+		box(world, chair + Vector3(0, 0.48, 0), Vector3(0.85, 0.1, 0.85), mat(Color(0.25, 0.45, 0.75), 0, 0.8), "KrzesloPoczekalni")
+		box(world, chair + Vector3(0.4, 0.95, 0), Vector3(0.1, 0.9, 0.85), mat(Color(0.2, 0.38, 0.68), 0, 0.8), "OparcieKrzesla")
+		for lx in [-0.35, 0.35]:
+			for lz in [-0.35, 0.35]:
+				cyl(world, chair + Vector3(lx, 0.22, lz), 0.035, 0.45, mat(Color(0.3, 0.3, 0.34), 0.7, 0.4), "NogaKrzesla")
+	cyl(world, POS_BANK + Vector3(-6.6, 0.35, 1.5), 0.42, 0.7, mat(Color(0.7, 0.35, 0.2), 0, 0.85), "DonicaBanku")
+	Factory.sphere(world, POS_BANK + Vector3(-6.6, 1.25, 1.5), 0.62, mat(Color(0.2, 0.55, 0.25), 0, 0.9), "RoslinaBanku")
 	box(world, POS_BANK + Vector3(6.8, 2.6, 0), Vector3(0.08, 2.4, 1.8), mat(Color(0.95, 0.85, 0.3), 0, 0.7), "PlakatPozyczki")
 	sign_label(world, POS_BANK + Vector3(6.7, 2.9, 0), "POŻYCZKA\n10%", 72, Color(0.6, 0.1, 0.1), Vector3(0, -PI / 2.0, 0))
 	var lamp := OmniLight3D.new()
@@ -554,8 +582,9 @@ func build_station(world: Node3D) -> void:
 		box(world, POS_STATION + Vector3(cx, 5.0, 0), Vector3(13, 0.4, 11), cm, "Wiata")
 		for sx in [-1.0, 1.0]:
 			for sz in [-1.0, 1.0]:
-				cyl(world, POS_STATION + Vector3(cx + sx * 5.6, 2.5, sz * 4.6), 0.18, 5.0, mat(Color(0.8, 0.82, 0.85), 0.8, 0.3), "SlupWiaty")
-		sign_label(world, POS_STATION + Vector3(cx, 6.1, -5.7), str(cfg[2]), 130, cfg[1], Vector3(0, PI, 0))
+				cyl(world, POS_STATION + Vector3(cx + sx * 5.6, 2.5, sz * 4.6), 0.27, 5.0, mat(Color(0.8, 0.82, 0.85), 0.8, 0.3), "SlupWiaty")
+		box(world, POS_STATION + Vector3(cx, 5.0, -5.62), Vector3(9.5, 0.85, 0.18), mat(Color(0.97, 0.97, 0.95), 0.2, 0.5), "FasadaWiaty")
+		sign_label(world, POS_STATION + Vector3(cx, 5.0, -5.76), str(cfg[2]), 110, cfg[1], Vector3(0, PI, 0))
 	# Dystrybutory z pistoletami i wężami.
 	for i in range(2):
 		var pump := POS_STATION + Vector3(-10.5 + float(i) * 6.0, 0, 0)
@@ -563,6 +592,7 @@ func build_station(world: Node3D) -> void:
 		box(world, pump + Vector3(0, 1.35, -0.32), Vector3(0.62, 0.42, 0.04), mat(Color(0.08, 0.2, 0.35), 0, 0.3, 0.9), "WyswietlaczDystrybutora")
 		sign_label(world, pump + Vector3(0, 1.38, -0.38), "0,00 zł\n0,00 l", 52, Color(0.6, 1, 0.7), Vector3(0, PI, 0))
 		box(world, pump + Vector3(0.55, 1.05, 0), Vector3(0.14, 0.42, 0.2), mat(Color(0.12, 0.12, 0.14), 0.4, 0.6), "Pistolet", Vector3(0, 0, 0.25))
+		cyl(world, pump + Vector3(0.52, 0.55, 0), 0.035, 0.95, mat(Color(0.08, 0.08, 0.09), 0, 0.9), "WazDystrybutora", Vector3(0, 0, 0.18))
 		interactables.append({"pos": pump, "radius": 3.2, "label": "E — dystrybutor: chwyć pistolet i tankuj (6,50 zł/l)", "action": "fuel"})
 	# Ładowarki EV z kablami i wtyczkami.
 	for i in range(2):
@@ -571,6 +601,7 @@ func build_station(world: Node3D) -> void:
 		box(world, chg + Vector3(0, 1.45, -0.3), Vector3(0.55, 0.5, 0.04), mat(Color(0.05, 0.35, 0.2), 0, 0.3, 0.9), "EkranLadowarki")
 		sign_label(world, chg + Vector3(0, 1.48, -0.36), "EV ⚡\n0 kWh", 52, Color(0.6, 1, 0.7), Vector3(0, PI, 0))
 		box(world, chg + Vector3(-0.52, 1.1, 0), Vector3(0.16, 0.34, 0.22), mat(Color(0.15, 0.7, 0.3), 0.3, 0.5), "WtyczkaEV")
+		cyl(world, chg + Vector3(-0.5, 0.55, 0), 0.035, 0.95, mat(Color(0.08, 0.08, 0.09), 0, 0.9), "KabelLadowarki", Vector3(0, 0, -0.15))
 		interactables.append({"pos": chg, "radius": 3.2, "label": "E — ładowarka EV: podepnij kabel (1,80 zł/kWh)", "action": "charge"})
 	# Sklepik stacji.
 	building_shell(world, POS_STATION + Vector3(0, 0, 13.5), Vector3(14, 4.2, 7), mat(Color(0.92, 0.88, 0.8), 0, 0.8), mat(Color(0.7, 0.2, 0.15), 0, 0.7), -1.0, 2.6)
@@ -594,18 +625,26 @@ func build_houses(world: Node3D) -> void:
 		for sx in [-1.0, 1.0]:
 			box(world, pos + Vector3(sx * 2.1, 5.15, 0), Vector3(4.9, 0.18, 9.0), mat(Color(0.6, 0.28, 0.2), 0, 0.85), "DachDomu", Vector3(0, 0, sx * 0.42))
 		var door_pos := pos + Vector3(0, 0, door_side * 4.6)
-		box(world, pos + Vector3(0, 1.35, door_side * 4.05), Vector3(1.5, 2.7, 0.12), mat(Color(0.4, 0.24, 0.12), 0, 0.8), "DrzwiDomu")
+		var door_pivot := Node3D.new()
+		door_pivot.position = pos + Vector3(-0.75, 0, door_side * 4.05)
+		world.add_child(door_pivot)
+		box(door_pivot, Vector3(0.75, 1.35, 0), Vector3(1.5, 2.7, 0.12), mat(Color(0.4, 0.24, 0.12), 0, 0.8), "DrzwiDomu")
+		Factory.sphere(door_pivot, Vector3(1.35, 1.35, door_side * 0.12), 0.055, mat(Color(0.85, 0.7, 0.25), 0.9, 0.3), "KlamkaDomu")
 		# Skrzynka z nazwiskiem (bez szyldu praca).
-		box(world, door_pos + Vector3(1.3, 0.75, door_side * 0.7), Vector3(0.55, 0.4, 0.35), mat(Color(0.2, 0.45, 0.8), 0.4, 0.5), "Skrzynka")
-		sign_label(world, door_pos + Vector3(1.3, 1.35, door_side * 0.75), str(nb["imie"]), 54, Color.WHITE, Vector3(0, 0 if door_side > 0 else PI, 0))
+		cyl(world, door_pos + Vector3(1.3, 0.4, door_side * 0.7), 0.05, 0.8, mat(Color(0.35, 0.25, 0.15), 0, 0.9), "SlupekSkrzynki")
+		box(world, door_pos + Vector3(1.3, 0.95, door_side * 0.7), Vector3(0.55, 0.4, 0.35), mat(Color(0.2, 0.45, 0.8), 0.4, 0.5), "Skrzynka")
+		sign_label(world, door_pos + Vector3(1.3, 1.5, door_side * 0.75), str(nb["imie"]), 64, Color.WHITE, Vector3(0, 0 if door_side > 0 else PI, 0))
 		for wx in [-2.6, 2.6]:
-			box(world, pos + Vector3(wx, 2.3, door_side * 4.06), Vector3(1.5, 1.4, 0.08), mat(Color(0.65, 0.82, 0.95, 0.65), 0.5, 0.15), "OknoDomu")
+			box(world, pos + Vector3(wx, 2.3, door_side * 4.03), Vector3(1.66, 1.56, 0.07), mat(Color(0.95, 0.94, 0.9), 0, 0.7), "RamaOknaDomu")
+			box(world, pos + Vector3(wx, 2.3, door_side * 4.08), Vector3(1.5, 1.4, 0.08), mat(Color(0.65, 0.82, 0.95, 0.65), 0.5, 0.15), "OknoDomu")
+			box(world, pos + Vector3(wx, 2.3, door_side * 4.13), Vector3(0.06, 1.4, 0.04), mat(Color(0.95, 0.94, 0.9), 0, 0.7), "SzczeblinaOkna")
 		box(world, pos + Vector3(0, 0.03, door_side * 7.5), Vector3(4.5, 0.06, 6), mat(Color(0.52, 0.52, 0.54), 0, 0.95), "PodjazdDomu")
 		var npc := make_person(world, pos + Vector3(0, 0, door_side * 2.5), Color.from_hsv(float(i) / 12.0, 0.6, 0.85))
 		npc.visible = false
 		var bubble := sign_label(npc, Vector3(0, 2.45, 0), "", 58, Color.WHITE)
 		bubble.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		houses.append({"pos": pos, "door_pos": door_pos, "door_side": door_side, "neighbor": nb, "npc": npc, "bubble": bubble, "out": false})
+		bubble.pixel_size = 0.0032
+		houses.append({"pos": pos, "door_pos": door_pos, "door_side": door_side, "neighbor": nb, "npc": npc, "bubble": bubble, "out": false, "door": door_pivot})
 		interactables.append({"pos": door_pos, "radius": 2.4, "label": "E — zapukaj do drzwi: " + str(nb["imie"]), "action": "neighbor", "data": i})
 
 func spawn_car() -> void:
@@ -644,9 +683,9 @@ func build_police() -> void:
 	box(police_root, Vector3(0, 0.72, 0), Vector3(1.86, 0.3, 2.2), blue, "PasPolicyjny")
 	sign_label(police_root, Vector3(-0.95, 0.78, 0), "POLICJA", 72, Color.WHITE, Vector3(0, -PI / 2.0, 0))
 	sign_label(police_root, Vector3(0.95, 0.78, 0), "POLICJA", 72, Color.WHITE, Vector3(0, PI / 2.0, 0))
-	box(police_root, Vector3(0, 1.72, 0.1), Vector3(1.0, 0.14, 0.34), mat(Color(0.1, 0.1, 0.12), 0.4, 0.6), "BelkaPolicyjna")
-	box(police_root, Vector3(-0.26, 1.72, 0.1), Vector3(0.46, 0.16, 0.3), mat(Color(0.1, 0.3, 1), 0, 0.3, 2.5), "KogutPolicyjny")
-	box(police_root, Vector3(0.26, 1.72, 0.1), Vector3(0.46, 0.16, 0.3), mat(Color(1, 0.1, 0.1), 0, 0.3, 2.5), "KogutPolicyjny")
+	box(police_root, Vector3(0, 1.9, 0.1), Vector3(1.0, 0.14, 0.34), mat(Color(0.1, 0.1, 0.12), 0.4, 0.6), "BelkaPolicyjna")
+	box(police_root, Vector3(-0.26, 1.9, 0.1), Vector3(0.46, 0.16, 0.3), mat(Color(0.1, 0.3, 1), 0, 0.3, 2.5), "KogutPolicyjny")
+	box(police_root, Vector3(0.26, 1.9, 0.1), Vector3(0.46, 0.16, 0.3), mat(Color(1, 0.1, 0.1), 0, 0.3, 2.5), "KogutPolicyjny")
 	bailiff_root = make_person(self, Vector3(0, -10, 0), Color(0.12, 0.12, 0.14))
 	bailiff_root.visible = false
 	sign_label(bailiff_root, Vector3(0, 2.3, 0), "KOMORNIK", 64, Color(1, 0.4, 0.4))
@@ -665,20 +704,22 @@ func hud_label(parent: Node, pos: Vector2, size: int, color: Color = Color.WHITE
 func build_hud() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
-	hud_money = hud_label(layer, Vector2(16, 10), 26, Color(1, 0.9, 0.35))
-	hud_goal = hud_label(layer, Vector2(16, 46), 20, Color(0.85, 0.95, 1))
-	hud_message = hud_label(layer, Vector2(16, 110), 21, Color.WHITE)
+	hud_money = hud_label(layer, Vector2(16, 8), 22, Color(1, 0.9, 0.35))
+	hud_money.size = Vector2(900, 30)
+	hud_goal = hud_label(layer, Vector2(16, 40), 18, Color(0.85, 0.95, 1))
+	hud_goal.size = Vector2(900, 26)
+	hud_message = hud_label(layer, Vector2(16, 74), 20, Color.WHITE)
 	hud_message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	hud_message.size = Vector2(620, 90)
+	hud_message.size = Vector2(580, 90)
 	hud_tooltip = hud_label(layer, Vector2(0, 0), 22, Color(1, 0.95, 0.55))
 	hud_tooltip.set_anchors_preset(Control.PRESET_CENTER)
-	hud_tooltip.position = Vector2(-260, 70)
+	hud_tooltip.position = Vector2(-260, 165)
 	hud_tooltip.size = Vector2(520, 60)
 	hud_tooltip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hud_speed = hud_label(layer, Vector2(-330, -118), 24, Color.WHITE)
 	hud_speed.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	hud_speed.size = Vector2(320, 110)
-	hud_controls = hud_label(layer, Vector2(10, -34), 16, Color(0.85, 0.9, 0.95))
+	hud_controls = hud_label(layer, Vector2(10, -30), 14, Color(0.85, 0.9, 0.95))
 	hud_controls.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	hud_nav = hud_label(layer, Vector2(-340, -230), 20, Color(0.65, 1, 0.75))
 	hud_nav.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
@@ -693,8 +734,8 @@ func build_hud() -> void:
 	# Panel zadań z boku.
 	var tasks_panel := PanelContainer.new()
 	tasks_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	tasks_panel.position = Vector2(-332, 12)
-	tasks_panel.size = Vector2(320, 250)
+	tasks_panel.position = Vector2(-332, 74)
+	tasks_panel.size = Vector2(320, 230)
 	layer.add_child(tasks_panel)
 	hud_tasks = Label.new()
 	hud_tasks.add_theme_font_size_override("font_size", 18)
@@ -745,7 +786,9 @@ func build_hud() -> void:
 	later.add_theme_font_size_override("font_size", 20)
 	later.pressed.connect(func() -> void: update_banner.visible = false)
 	row.add_child(later)
-	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	build_touch_controls()
+	if not OS.has_feature("android"):
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 func check_for_updates(manual: bool) -> void:
 	# Sprawdza GitHub Releases; brak internetu = cisza (ręcznie: komunikat).
@@ -784,6 +827,56 @@ func current_goal() -> String:
 		1: return "Samouczek: kup stół warsztatowy i podstawowe narzędzia"
 		2: return "Samouczek: wróć do garażu i postaw stół (E)"
 		_: return "Kontrakt: " + str(contract.get("nazwa", "—")) + " (J = wykonaj)"
+
+
+func touch_button(parent: Node, text: String, anchor: int, pos: Vector2, size: Vector2, action: String, tap_key: int = 0) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.custom_minimum_size = size
+	b.size = size
+	b.set_anchors_preset(anchor)
+	b.position = pos
+	b.focus_mode = Control.FOCUS_NONE
+	b.modulate = Color(1, 1, 1, 0.82)
+	b.add_theme_font_size_override("font_size", 26)
+	parent.add_child(b)
+	if tap_key != 0:
+		b.pressed.connect(func() -> void: handle_key(tap_key))
+	else:
+		b.button_down.connect(func() -> void: touch_held[action] = true)
+		b.button_up.connect(func() -> void: touch_held[action] = false)
+	return b
+
+func build_touch_controls() -> void:
+	# Przyciski dotykowe tylko na Androidzie / ekranie dotykowym; Windows ich nie widzi.
+	touch_layer = CanvasLayer.new()
+	touch_layer.layer = 5
+	add_child(touch_layer)
+	var show := OS.has_feature("android") or DisplayServer.is_touchscreen_available()
+	touch_layer.visible = show
+	var BL := Control.PRESET_BOTTOM_LEFT
+	var BR := Control.PRESET_BOTTOM_RIGHT
+	var TR := Control.PRESET_TOP_RIGHT
+	# Skręt / chodzenie w bok (obok minimapy), gaz i hamulec (prawy dół).
+	touch_button(touch_layer, "◀", BL, Vector2(188, -150), Vector2(96, 96), "left")
+	touch_button(touch_layer, "▶", BL, Vector2(298, -150), Vector2(96, 96), "right")
+	touch_button(touch_layer, "▲ GAZ", BR, Vector2(-272, -262), Vector2(112, 112), "gas")
+	touch_button(touch_layer, "▼ HAM.", BR, Vector2(-272, -140), Vector2(112, 112), "brake")
+	touch_button(touch_layer, "🛑", BR, Vector2(-384, -140), Vector2(96, 96), "handbrake")
+	# Akcje.
+	touch_button(touch_layer, "E akcja", BR, Vector2(-384, -252), Vector2(104, 84), "", KEY_E)
+	touch_button(touch_layer, "F wsiądź", BL, Vector2(18, -252), Vector2(104, 84), "", KEY_F)
+	touch_button(touch_layer, "I silnik", BL, Vector2(132, -252), Vector2(104, 84), "", KEY_I)
+	touch_button(touch_layer, "V widok", BL, Vector2(246, -252), Vector2(104, 84), "", KEY_V)
+	touch_button(touch_layer, "J praca", BL, Vector2(360, -252), Vector2(104, 84), "", KEY_J)
+	# Biegi automatu P R N D (prawa krawędź, pod listą zadań).
+	var gears := [["P", KEY_1], ["R", KEY_2], ["N", KEY_3], ["D", KEY_4]]
+	for i in range(gears.size()):
+		touch_button(touch_layer, str(gears[i][0]), TR, Vector2(-84, 316 + i * 76), Vector2(68, 68), "", int(gears[i][1]))
+	# Menu / telefon / pomoc (dół, środek).
+	touch_button(touch_layer, "☰", BL, Vector2(540, -84), Vector2(68, 68), "", KEY_TAB)
+	touch_button(touch_layer, "📱", BL, Vector2(620, -84), Vector2(68, 68), "", KEY_N)
+	touch_button(touch_layer, "H", BL, Vector2(700, -84), Vector2(68, 68), "", KEY_H)
 
 func update_hud() -> void:
 	if hud_money == null:
@@ -836,6 +929,9 @@ func add_xp(amount: int) -> void:
 		show_message("🎉 Awans! Poziom %d. Limit pożyczki i przeróbek rośnie." % level)
 	update_hud()
 
+func held(action: String, key: int) -> bool:
+	return Input.is_key_pressed(key) or bool(touch_held.get(action, false))
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not menu_open:
 		var mm := event as InputEventMouseMotion
@@ -844,7 +940,14 @@ func _unhandled_input(event: InputEvent) -> void:
 		else:
 			player_yaw -= mm.relative.x * 0.0028
 		pitch = clampf(pitch - mm.relative.y * 0.0028, -1.1, 1.1)
-	if event is InputEventMouseButton and event.pressed and not menu_open:
+	if event is InputEventScreenDrag and not menu_open:
+		var drag := event as InputEventScreenDrag
+		if in_car and fpp:
+			player_yaw = clampf(player_yaw - drag.relative.x * 0.006, -2.4, 2.4)
+		else:
+			player_yaw -= drag.relative.x * 0.006
+		pitch = clampf(pitch - drag.relative.y * 0.006, -1.1, 1.1)
+	if event is InputEventMouseButton and event.pressed and not menu_open and not OS.has_feature("android"):
 		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	if event is InputEventKey and event.pressed and not event.echo:
@@ -978,6 +1081,7 @@ func _process(delta: float) -> void:
 		else:
 			walk(delta)
 	update_police(delta)
+	update_auto_doors(delta)
 	update_day_night(delta)
 	update_phone()
 	if car.get("nav_label") != null:
@@ -1004,14 +1108,14 @@ func _process(delta: float) -> void:
 
 func drive(delta: float) -> void:
 	var throttle := 0.0
-	if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP):
+	if held("gas", KEY_W) or Input.is_key_pressed(KEY_UP):
 		throttle = 1.0
-	if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN):
+	if held("brake", KEY_S) or Input.is_key_pressed(KEY_DOWN):
 		throttle = -1.0
 	var steer_input := 0.0
-	if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):
+	if held("left", KEY_A) or Input.is_key_pressed(KEY_LEFT):
 		steer_input = 1.0
-	if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
+	if held("right", KEY_D) or Input.is_key_pressed(KEY_RIGHT):
 		steer_input = -1.0
 	steer = lerpf(steer, steer_input * 0.55, delta * 6.0)
 	var spec: Dictionary = Logic.CARS[car_id]
@@ -1032,7 +1136,7 @@ func drive(delta: float) -> void:
 			speed -= 9.0 * delta # hamulec
 		elif throttle > 0 and speed < 0:
 			speed += 9.0 * delta
-	if Input.is_key_pressed(KEY_SPACE):
+	if held("handbrake", KEY_SPACE):
 		speed = move_toward(speed, 0, 14.0 * delta)
 	speed = move_toward(speed, 0, delta * (1.6 if in_zone == "" else 7.0))
 	speed = clampf(speed, -11.0, vmax)
@@ -1114,13 +1218,13 @@ func walk(delta: float) -> void:
 	var move := Vector3.ZERO
 	var forward := Vector3(-sin(player_yaw), 0, -cos(player_yaw))
 	var right := Vector3(cos(player_yaw), 0, -sin(player_yaw))
-	if Input.is_key_pressed(KEY_W):
+	if held("gas", KEY_W):
 		move += forward
-	if Input.is_key_pressed(KEY_S):
+	if held("brake", KEY_S):
 		move -= forward
-	if Input.is_key_pressed(KEY_A):
+	if held("left", KEY_A):
 		move -= right
-	if Input.is_key_pressed(KEY_D):
+	if held("right", KEY_D):
 		move += right
 	if move.length() > 0.01:
 		move = move.normalized() * (7.5 if Input.is_key_pressed(KEY_SHIFT) else 4.6) * delta
@@ -1133,7 +1237,7 @@ func walk(delta: float) -> void:
 	player.rotation.y = player_yaw + PI
 	player.visible = not fpp
 	if carried_node:
-		carried_node.global_position = player_pos + forward * 0.75 + Vector3(0, 1.05, 0)
+		carried_node.global_position = player_pos + forward * 0.62 + Vector3(0, 1.02, 0)
 		carried_node.rotation.y = player_yaw
 
 func update_camera(_delta: float) -> void:
@@ -1143,7 +1247,7 @@ func update_camera(_delta: float) -> void:
 		player.visible = false
 		if fpp:
 			var seat: Vector3 = car.get("seat_pos", Vector3(-0.39, 1.25, 0.4))
-			var head_local := seat + Vector3(0, 0.52, 0.28)
+			var head_local := seat + Vector3(0, 0.54, 0.36)
 			var head := car_root.to_global(head_local)
 			camera.global_position = head
 			camera.rotation = Vector3(pitch, car_yaw + player_yaw, 0)
@@ -1290,7 +1394,12 @@ func take_from_shelf(entry: Dictionary) -> void:
 		carried_node.queue_free()
 	carried_node = Node3D.new()
 	add_child(carried_node)
-	box(carried_node, Vector3.ZERO, Vector3(0.55, 0.4, 0.45), mat(Color(0.75, 0.55, 0.3), 0.2, 0.8), "NiesionaCzesc")
+	carried_node.scale = Vector3.ONE * 0.85
+	shop_item_visual(carried_node, it, str(it.get("dzial", "")), Color(0.8, 0.5, 0.25))
+	for arm_name in ["RekaL", "RekaR"]:
+		var arm := player.get_node_or_null(arm_name) as Node3D
+		if arm:
+			arm.rotation.x = -1.15
 	show_message("Wziąłeś z półki: %s (%d zł). Idź do KASY i zapłać — albo wyjdź bez płacenia (kradzież = policja i komornik!)." % [str(it["nazwa"]), int(it["cena"])])
 
 func grant_item(it: Dictionary) -> void:
@@ -1489,6 +1598,7 @@ func pay_at_till(it: Dictionary, how: String) -> void:
 		carried_node.queue_free()
 		carried_node = null
 	close_menu()
+	start_sequence("pay", 1.3, {"how": how})
 	show_message("Płatność %s zaakceptowana! %s jest twoje." % [how, str(it["nazwa"])])
 	grant_item(it)
 
@@ -1750,11 +1860,11 @@ func neighbor_knock(idx: int) -> void:
 	npc.visible = true
 	house["out"] = true
 	var door_side: float = house["door_side"]
-	npc.position = house["pos"] + Vector3(0, 0, door_side * 5.2)
+	npc.position = house["pos"] + Vector3(0, 0, door_side * 4.3)
 	npc.look_at(player_pos + Vector3(0, 1, 0), Vector3.UP)
 	var bubble: Label3D = house["bubble"]
-	bubble.text = "Cześć! Jestem %s. W czym mogę pomóc?" % str(nb["imie"])
-	start_sequence("knock", 1.2, {})
+	bubble.text = "Puk, puk! … Cześć! Jestem %s. W czym mogę pomóc?" % str(nb["imie"])
+	start_sequence("knock", 1.6, {"idx": idx})
 	neighbor_menu(idx)
 
 func neighbor_say(idx: int, text: String) -> void:
@@ -1953,6 +2063,106 @@ func bailiff_seize() -> void:
 	start_sequence("bailiff", 4.0, {})
 	update_hud()
 
+
+func clear_action_prop() -> void:
+	if action_prop:
+		action_prop.queue_free()
+		action_prop = null
+	action_prop_kind = ""
+
+func make_action_prop(kind: String) -> void:
+	clear_action_prop()
+	action_prop_kind = kind
+	action_prop = Node3D.new()
+	add_child(action_prop)
+	var skin := mat(Color(0.96, 0.76, 0.6), 0, 0.7)
+	var dark := mat(Color(0.1, 0.1, 0.12), 0.3, 0.8)
+	var metal := mat(Color(0.6, 0.63, 0.68), 0.85, 0.35)
+	# Ręka trzymająca przedmiot — nic nie lewituje samo.
+	Factory.sphere(action_prop, Vector3(0, -0.05, 0.08), 0.075, skin, "Reka")
+	match kind:
+		"fuel":
+			box(action_prop, Vector3(0, 0.05, 0), Vector3(0.09, 0.3, 0.16), dark, "PistoletWTrece", Vector3(0.5, 0, 0))
+			cyl(action_prop, Vector3(0, 0.16, -0.16), 0.025, 0.3, metal, "DyszaPistoletu", Vector3(PI / 2.0, 0, 0))
+			cyl(action_prop, Vector3(0, -0.45, 0.18), 0.032, 0.85, dark, "WazWTrece", Vector3(0.35, 0, 0))
+		"charge":
+			box(action_prop, Vector3(0, 0.04, 0), Vector3(0.11, 0.24, 0.16), mat(Color(0.15, 0.7, 0.3), 0.3, 0.5), "WtyczkaWTrece", Vector3(0.5, 0, 0))
+			cyl(action_prop, Vector3(0, -0.45, 0.18), 0.032, 0.85, dark, "KabelWTrece", Vector3(0.35, 0, 0))
+		"pay":
+			box(action_prop, Vector3(0, 0.06, 0), Vector3(0.24, 0.15, 0.012), mat(Color(0.15, 0.45, 0.9), 0.4, 0.35), "KartaPlatnicza", Vector3(-0.4, 0, 0))
+		"wash":
+			box(action_prop, Vector3(0, 0.05, 0), Vector3(0.26, 0.1, 0.18), mat(Color(1, 0.85, 0.2), 0, 0.95), "Gabka")
+			for i in range(6):
+				Factory.sphere(action_prop, Vector3(sin(float(i) * 1.7) * 0.35, 0.16 + float(i % 3) * 0.09, cos(float(i) * 1.7) * 0.3), 0.09, mat(Color(0.97, 0.99, 1, 0.85), 0, 0.9), "Piana")
+		"knock":
+			Factory.sphere(action_prop, Vector3(0, 0.08, -0.05), 0.085, skin, "PiescPukajaca")
+		_:
+			# Narzędzie: młotek/klucz do montażu, budowy, kopania i prac.
+			cyl(action_prop, Vector3(0, 0.02, 0), 0.03, 0.42, mat(Color(0.6, 0.42, 0.22), 0, 0.85), "TrzonekNarzedzia", Vector3(0, 0, 0.45))
+			box(action_prop, Vector3(0.13, 0.2, 0), Vector3(0.26, 0.11, 0.11), metal, "GlowkaNarzedzia", Vector3(0, 0, 0.45))
+
+func animate_sequence_visual(kind: String, t: float, dur: float, data: Dictionary) -> void:
+	var k := clampf(t / dur, 0, 1)
+	var phase := sin(k * PI)
+	if kind in ["fuel", "charge", "pay", "wash", "knock", "mount", "build", "dig", "job", "contract", "conversion_work"]:
+		if action_prop_kind != kind:
+			make_action_prop(kind)
+		var base := car_pos if kind in ["fuel", "charge", "wash", "mount", "build", "conversion_work"] else player_pos
+		var fwd := Vector3(-sin(player_yaw), 0, -cos(player_yaw))
+		if kind in ["fuel", "charge"]:
+			# Pistolet/wtyczka przy boku auta, wąż opada w stronę dystrybutora.
+			var side := Vector3(cos(car_yaw), 0, -sin(car_yaw))
+			action_prop.global_position = car_pos + side * 1.05 + Vector3(0, 0.95 + sin(t * 3.0) * 0.02, 0)
+			action_prop.rotation.y = car_yaw - PI / 2.0
+		elif kind == "wash":
+			var ang := t * 1.4
+			action_prop.global_position = car_pos + Vector3(sin(ang) * 1.6, 0.9 + sin(t * 5.0) * 0.12, cos(ang) * 2.2)
+			action_prop.rotation.y = ang
+		else:
+			action_prop.global_position = base + fwd * 0.72 + Vector3(0, 1.18 + sin(t * 7.0) * 0.07, 0)
+			action_prop.rotation = Vector3(sin(t * 7.0) * 0.55, player_yaw, 0)
+	elif kind == "enter":
+		# Postać widoczna: podchodzi do drzwi i siada / wysiada.
+		player.visible = true
+		var door_world := car_pos + Vector3(-1.5, 0, 0).rotated(Vector3.UP, car_yaw)
+		var seat_world := car_pos + Vector3(-0.39, 0, 0.45).rotated(Vector3.UP, car_yaw)
+		var from := seat_world if data.get("exit", false) else door_world
+		var to := door_world if data.get("exit", false) else seat_world
+		player.position = from.lerp(to, k) + Vector3(0, sin(k * PI) * 0.12, 0)
+		player.rotation.y = car_yaw + PI
+	elif kind == "knock" and data.has("idx"):
+		var house: Dictionary = houses[int(data["idx"])]
+		var npc: Node3D = house["npc"]
+		var ds: float = house["door_side"]
+		npc.position = (house["pos"] as Vector3) + Vector3(0, 0, ds * lerpf(4.3, 5.4, k))
+		var door := house.get("door") as Node3D
+		if door:
+			door.rotation.y = -phase * 0.9 * ds
+		var arm := npc.get_node_or_null("RekaR") as Node3D
+		if arm:
+			arm.rotation.z = -2.4 + sin(t * 9.0) * 0.45 # machanie
+	elif kind == "inspect" and data.has("idx"):
+		var house2: Dictionary = houses[int(data["idx"])]
+		var npc2: Node3D = house2["npc"]
+		var ang2 := k * TAU
+		npc2.position = car_pos + Vector3(sin(ang2) * 3.0, 0, cos(ang2) * 3.4)
+		npc2.look_at(car_pos + Vector3(0, 0.8, 0), Vector3.UP)
+	elif kind in ["gauge_test", "crank"]:
+		var needles: Array = car.get("needles", [])
+		for nd in needles:
+			(nd as Node3D).rotation.z = deg_to_rad(225.0 - phase * 270.0)
+		if kind == "crank" and car_root:
+			car_root.position = car_pos + Vector3(sin(t * 40.0) * 0.012, 0, 0)
+	elif kind == "phone" and phone_node:
+		phone_node.scale = Vector3.ONE * (0.6 + 0.4 * phase)
+
+func update_auto_doors(delta: float) -> void:
+	for d in auto_doors:
+		var node := d["node"] as Node3D
+		var near := player_pos.distance_to(d["center"]) < 3.4 or car_pos.distance_to(d["center"]) < 4.5
+		var target: float = d["open_x"] if near else d["closed_x"]
+		node.position.x = move_toward(node.position.x, target, delta * 2.2)
+
 func update_sequence(delta: float) -> void:
 	if sequence.is_empty():
 		progress_bar.visible = false
@@ -1967,8 +2177,10 @@ func update_sequence(delta: float) -> void:
 	if kind == "enter" and car.has("door_l"):
 		var phase := sin(clampf(t / dur, 0, 1) * PI)
 		(car["door_l"] as Node3D).rotation.y = -phase * 1.05
+	animate_sequence_visual(kind, t, dur, data)
 	if t < dur:
 		return
+	clear_action_prop()
 	sequence = {}
 	progress_bar.visible = false
 	match kind:
@@ -2291,6 +2503,16 @@ func setup_screenshot(which: String) -> void:
 			player_pos = houses[0]["door_pos"] + Vector3(2.5, 0, -4.5)
 			camera.global_position = player_pos + Vector3(0, 2.2, 0)
 			camera.look_at(houses[0]["door_pos"] + Vector3(0, 1.2, 0), Vector3.UP)
+		"touch":
+			in_car = true
+			fpp = true
+			car_pos = Vector3(-58, 0, 2.6)
+			car_yaw = -PI / 2.0
+			car_root.position = car_pos
+			car_root.rotation.y = car_yaw
+			if touch_layer:
+				touch_layer.visible = true
+			shot_mode = false
 		"stacja":
 			in_car = false
 			fpp = false
