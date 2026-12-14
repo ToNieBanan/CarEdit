@@ -69,7 +69,7 @@ var dig_count: int = 0
 var player: Node3D
 var player_pos: Vector3 = Vector3(-43, 0, 12)
 var player_yaw: float = 0.0
-var pitch: float = -0.13
+var pitch: float = -0.08
 var shot_mode: bool = false
 var in_car: bool = true
 var fpp: bool = true
@@ -95,6 +95,14 @@ var action_prop_kind: String = ""
 var auto_doors: Array = []
 var touch_held: Dictionary = {}
 var touch_layer: CanvasLayer
+var touch_buttons: Array = [] # {button, group: car/foot/common}
+var gear_buttons: Array = []
+var engine_start_attempts: int = 0
+var drive_hint_timer: float = 0.0
+var task_reward_pending: int = 0
+var walk_anim_t: float = 0.0
+var audio_players: Array = []
+var show_touch: bool = false
 var sequence: Dictionary = {} # animowana czynność {t, dur, kind, data}
 var menu_open: bool = false
 var tasks_visible: bool = true
@@ -142,11 +150,12 @@ func _ready() -> void:
 	build_player()
 	build_police()
 	build_hud()
+	build_audio()
 	if contract.is_empty():
 		contract = Logic.make_contract(rng, level)
 	update_hud()
 	check_for_updates(false)
-	show_message("Witaj w CarEdit! Masz grata Golfik i 1000 zł. Samouczek: jedź do sklepu po stół i narzędzia (I = silnik, 4 = bieg D).")
+	show_message("Witaj w CarEdit! Siedzisz w gracie. 1) Przycisk/klawisz I = silnik. 2) Przycisk D (klawisz 4) = bieg. 3) Przytrzymaj GAZ (W) i jedź do sklepu.")
 	var args := OS.get_cmdline_user_args()
 	for a in args:
 		if a == "--self-test":
@@ -186,13 +195,13 @@ func build_environment() -> void:
 	env.background_mode = Environment.BG_SKY
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.55, 0.62, 0.72)
-	env.ambient_light_energy = 0.38
+	env.ambient_light_energy = 0.55
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	env.tonemap_exposure = 1.05
 	env.fog_enabled = true
 	env.fog_light_color = Color(0.78, 0.86, 0.94)
-	env.fog_density = 0.0016
+	env.fog_density = 0.0009
 	env.glow_enabled = true
 	env.glow_intensity = 0.25
 	env.adjustment_enabled = true
@@ -285,6 +294,27 @@ func build_city() -> void:
 		for wy in range(2, int(bh) - 1, 3):
 			for wx in range(-6, 7, 3):
 				box(world, Vector3(bx + wx, wy, bz + (6.56 if bz < 0 else -6.56)), Vector3(1.5, 1.7, 0.08), win_m, "OknoBloku")
+	# Przejścia dla pieszych, znaki 50, pachołki, krzewy i chmury.
+	for cx in [-52.0, -6.0, 34.0]:
+		for i in range(6):
+			box(world, Vector3(cx, 0.05, -4.2 + float(i) * 1.65), Vector3(2.6, 0.02, 0.85), line_m, "Pasy")
+	for sx in [-70.0, -20.0, 20.0, 80.0]:
+		cyl(world, Vector3(sx, 1.5, 7.4), 0.045, 3.0, lamp_m, "SlupekZnaku50")
+		cyl(world, Vector3(sx, 3.25, 7.4), 0.55, 0.06, mat(Color.WHITE, 0, 0.5), "Znak50", Vector3(PI / 2.0, 0, 0), 28)
+		cyl(world, Vector3(sx, 3.25, 7.36), 0.58, 0.03, mat(Color(0.85, 0.08, 0.08), 0, 0.5), "Znak50Ramka", Vector3(PI / 2.0, 0, 0), 28)
+		sign_label(world, Vector3(sx, 3.25, 7.3), "50", 72, Color.BLACK, Vector3(0, PI, 0))
+	for i in range(14):
+		var bx2 := -105.0 + float(i) * 16.0
+		Factory.sphere(world, Vector3(bx2, 0.55, 9.6 if i % 2 == 0 else -9.6), 0.75, leaf2_m, "Krzew", Vector3(1.25, 0.75, 1))
+	for i in range(9):
+		var cone_pos := Vector3(-58.0 + float(i) * 3.0, 0, -8.4)
+		cyl(world, cone_pos + Vector3(0, 0.32, 0), 0.2, 0.64, mat(Color(0.95, 0.45, 0.08), 0, 0.7), "Pacholek", Vector3.ZERO, 14)
+		cyl(world, cone_pos + Vector3(0, 0.36, 0), 0.14, 0.14, mat(Color.WHITE, 0, 0.6), "PacholekPas", Vector3.ZERO, 14)
+	var cloud_m := mat(Color(1, 1, 1, 0.88), 0, 1)
+	for i in range(12):
+		var cloud := Vector3(-120.0 + float(i) * 22.0, 34.0 + float(i % 3) * 4.0, -55.0 + float(i % 4) * 32.0)
+		Factory.sphere(world, cloud, 3.2, cloud_m, "Chmura", Vector3(1.7, 0.42, 1))
+		Factory.sphere(world, cloud + Vector3(3.4, -0.3, 0.6), 2.3, cloud_m, "Chmura", Vector3(1.5, 0.4, 1))
 	build_garage(world)
 	build_shop(world)
 	build_bank(world)
@@ -310,12 +340,19 @@ func building_shell(world: Node3D, center: Vector3, size: Vector3, wall: Materia
 func build_garage(world: Node3D) -> void:
 	var brick := mat(Color(0.62, 0.36, 0.28), 0, 0.9)
 	building_shell(world, POS_GARAGE, Vector3(13, 4.6, 11), brick, mat(Color(0.3, 0.3, 0.34), 0, 0.8), -1.0, 4.6)
-	sign_label(world, POS_GARAGE + Vector3(0, 5.6, -5.8), "🔧 GARAŻ CarEdit", 160, Color(1, 0.85, 0.2), Vector3(0, PI, 0))
+	sign_label(world, POS_GARAGE + Vector3(0, 5.35, -5.85), "🔧 GARAŻ CarEdit", 128, Color(1, 0.85, 0.2), Vector3(0, PI, 0))
 	box(world, POS_GARAGE + Vector3(0, 0.03, -9), Vector3(11, 0.06, 7), mat(Color(0.5, 0.5, 0.52), 0, 0.95), "PodjazdGarazu")
 	# Brama rolowana (otwarta, zwinięta u góry).
 	for i in range(4):
 		box(world, POS_GARAGE + Vector3(0, 4.35 - float(i) * 0.16, -5.4), Vector3(4.6, 0.15, 0.1), mat(Color(0.6, 0.63, 0.68), 0.7, 0.4), "BramaRolowana")
-	interactables.append({"pos": POS_GARAGE, "radius": 6.5, "label": "E — garaż: montaż / budowa / zmiana auta (C)", "action": "garage"})
+	var garage_lamp := OmniLight3D.new()
+	garage_lamp.position = POS_GARAGE + Vector3(0, 4.0, 0)
+	garage_lamp.light_energy = 1.2
+	garage_lamp.omni_range = 15.0
+	world.add_child(garage_lamp)
+	for lx in [-3.5, 3.5]:
+		box(world, POS_GARAGE + Vector3(lx, 4.35, 0), Vector3(2.2, 0.08, 0.45), mat(Color(1, 0.98, 0.9), 0, 0.4, 1.5), "LampaGarazu")
+	interactables.append({"pos": POS_GARAGE, "radius": 6.5, "label": "E akcja — garaż: montaż/budowa • C zmień auto", "action": "garage"})
 	garage_table_node = Node3D.new()
 	garage_table_node.position = POS_GARAGE + Vector3(-4.2, 0, 2.5)
 	world.add_child(garage_table_node)
@@ -427,7 +464,7 @@ func build_shop(world: Node3D) -> void:
 	var cashier := make_person(world, till + Vector3(0, 0, -1.1), Color(0.15, 0.6, 0.35))
 	sign_label(cashier, Vector3(0, 2.25, 0), "Dzień dobry! Zapraszam do kasy 🙂", 52, Color.WHITE)
 	interactables.append({"pos": till + Vector3(0, 0, 1.2), "radius": 2.6, "label": "E — kasa: zapłać za część", "action": "till"})
-	interactables.append({"pos": POS_SHOP + Vector3(0, 0, 11.5), "radius": 4.5, "label": "E — sklep: wejdź pieszo (F) albo otwórz menu sklepu", "action": "shop_menu"})
+	interactables.append({"pos": POS_SHOP + Vector3(0, 0, 11.5), "radius": 4.5, "label": "E akcja — menu sklepu • F wsiądź/wysiądź", "action": "shop_menu"})
 
 func shop_item_visual(node: Node3D, it: Dictionary, dept: String, c: Color) -> void:
 	# Każda rzecz wygląda jak to, czym jest.
@@ -713,29 +750,67 @@ func build_hud() -> void:
 	hud_message.size = Vector2(580, 90)
 	hud_tooltip = hud_label(layer, Vector2(0, 0), 22, Color(1, 0.95, 0.55))
 	hud_tooltip.set_anchors_preset(Control.PRESET_CENTER)
-	hud_tooltip.position = Vector2(-260, 165)
-	hud_tooltip.size = Vector2(520, 60)
+	hud_tooltip.offset_left = -300
+	hud_tooltip.offset_right = 300
+	hud_tooltip.offset_top = 120
+	hud_tooltip.offset_bottom = 190
+	hud_tooltip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hud_tooltip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	hud_speed = hud_label(layer, Vector2(-330, -118), 24, Color.WHITE)
-	hud_speed.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	hud_speed.size = Vector2(320, 110)
-	hud_controls = hud_label(layer, Vector2(10, -30), 14, Color(0.85, 0.9, 0.95))
+	hud_speed = hud_label(layer, Vector2.ZERO, 22, Color.WHITE)
+	hud_speed.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	hud_speed.offset_left = -190
+	hud_speed.offset_right = 190
+	hud_speed.offset_top = -158
+	hud_speed.offset_bottom = -82
+	var speed_style := StyleBoxFlat.new()
+	speed_style.bg_color = Color(0.03, 0.06, 0.1, 0.72)
+	speed_style.border_color = Color(1, 0.85, 0.25, 0.75)
+	speed_style.set_border_width_all(2)
+	speed_style.set_corner_radius_all(12)
+	speed_style.set_content_margin_all(6)
+	hud_speed.add_theme_stylebox_override("normal", speed_style)
+	hud_speed.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hud_controls = hud_label(layer, Vector2.ZERO, 14, Color(0.85, 0.9, 0.95))
 	hud_controls.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	hud_nav = hud_label(layer, Vector2(-340, -230), 20, Color(0.65, 1, 0.75))
-	hud_nav.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	hud_nav.size = Vector2(330, 100)
-	hud_controls.text = "N nawigacja/telefon • U aktualizacje • I silnik • 1-4 biegi P R N D • WASD jazda/chodzenie • myszka rozglądanie • V widok • F wsiądź/wysiądź • E akcja • J praca/kontrakt • H pomoc • TAB zadania"
+	hud_controls.offset_left = 10
+	hud_controls.offset_right = 1250
+	hud_controls.offset_top = -28
+	hud_controls.offset_bottom = -4
+	hud_nav = hud_label(layer, Vector2.ZERO, 19, Color(0.65, 1, 0.75))
+	hud_nav.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	hud_nav.offset_left = -260
+	hud_nav.offset_right = 260
+	hud_nav.offset_top = 168
+	hud_nav.offset_bottom = 226
+	var nav_style := StyleBoxFlat.new()
+	nav_style.bg_color = Color(0.03, 0.1, 0.06, 0.68)
+	nav_style.set_corner_radius_all(12)
+	nav_style.set_content_margin_all(6)
+	hud_nav.add_theme_stylebox_override("normal", nav_style)
+	hud_nav.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hud_controls.text = ""
 	minimap = Control.new()
 	minimap.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	minimap.position = Vector2(14, -164)
-	minimap.size = Vector2(150, 150)
+	minimap.offset_left = 14
+	minimap.offset_right = 146
+	minimap.offset_top = -410
+	minimap.offset_bottom = -278
 	layer.add_child(minimap)
 	minimap.draw.connect(draw_minimap)
 	# Panel zadań z boku.
 	var tasks_panel := PanelContainer.new()
 	tasks_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	tasks_panel.position = Vector2(-332, 74)
-	tasks_panel.size = Vector2(320, 230)
+	tasks_panel.offset_left = -332
+	tasks_panel.offset_right = -12
+	tasks_panel.offset_top = 74
+	tasks_panel.offset_bottom = 304
+	var tasks_style := StyleBoxFlat.new()
+	tasks_style.bg_color = Color(0.03, 0.06, 0.1, 0.78)
+	tasks_style.border_color = Color(1, 0.85, 0.25, 0.85)
+	tasks_style.set_border_width_all(2)
+	tasks_style.set_corner_radius_all(14)
+	tasks_style.set_content_margin_all(12)
+	tasks_panel.add_theme_stylebox_override("panel", tasks_style)
 	layer.add_child(tasks_panel)
 	hud_tasks = Label.new()
 	hud_tasks.add_theme_font_size_override("font_size", 18)
@@ -745,8 +820,17 @@ func build_hud() -> void:
 	# Menu kontekstowe.
 	menu_panel = PanelContainer.new()
 	menu_panel.set_anchors_preset(Control.PRESET_CENTER)
-	menu_panel.position = Vector2(-330, -300)
-	menu_panel.size = Vector2(660, 600)
+	menu_panel.offset_left = -350
+	menu_panel.offset_right = 350
+	menu_panel.offset_top = -320
+	menu_panel.offset_bottom = 320
+	var menu_style := StyleBoxFlat.new()
+	menu_style.bg_color = Color(0.05, 0.08, 0.13, 0.97)
+	menu_style.border_color = Color(1, 0.85, 0.25)
+	menu_style.set_border_width_all(3)
+	menu_style.set_corner_radius_all(18)
+	menu_style.set_content_margin_all(16)
+	menu_panel.add_theme_stylebox_override("panel", menu_style)
 	menu_panel.visible = false
 	layer.add_child(menu_panel)
 	var scroll := ScrollContainer.new()
@@ -758,15 +842,19 @@ func build_hud() -> void:
 	menu_title.add_theme_font_size_override("font_size", 28)
 	progress_bar = ProgressBar.new()
 	progress_bar.set_anchors_preset(Control.PRESET_CENTER)
-	progress_bar.position = Vector2(-220, 130)
-	progress_bar.size = Vector2(440, 26)
+	progress_bar.offset_left = -220
+	progress_bar.offset_right = 220
+	progress_bar.offset_top = 195
+	progress_bar.offset_bottom = 223
 	progress_bar.visible = false
 	layer.add_child(progress_bar)
 	# Powiadomienie o aktualizacji (tylko stabilne wersje z GitHuba).
 	update_banner = PanelContainer.new()
 	update_banner.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	update_banner.position = Vector2(-320, 54)
-	update_banner.size = Vector2(640, 64)
+	update_banner.offset_left = -320
+	update_banner.offset_right = 320
+	update_banner.offset_top = 54
+	update_banner.offset_bottom = 118
 	update_banner.visible = false
 	layer.add_child(update_banner)
 	var row := HBoxContainer.new()
@@ -789,6 +877,48 @@ func build_hud() -> void:
 	build_touch_controls()
 	if not OS.has_feature("android"):
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+func build_audio() -> void:
+	for i in range(4):
+		var ap := AudioStreamPlayer.new()
+		add_child(ap)
+		audio_players.append(ap)
+
+func play_sound(kind: String) -> void:
+	# Dźwięki syntezowane w kodzie (bez plików): klik, sukces, silnik, klakson, kasa.
+	var rate := 22050
+	var dur := 0.18
+	var notes: Array = [720.0]
+	match kind:
+		"success": notes = [660.0, 880.0, 1320.0]; dur = 0.42
+		"cash": notes = [990.0, 1320.0]; dur = 0.3
+		"error": notes = [180.0, 140.0]; dur = 0.3
+		"engine": notes = [55.0, 82.0, 110.0]; dur = 0.8
+		"horn": notes = [370.0, 466.0]; dur = 0.55
+		"door": notes = [120.0, 90.0]; dur = 0.22
+	var frames := int(rate * dur)
+	var data := PackedByteArray()
+	data.resize(frames * 2)
+	for i in range(frames):
+		var t := float(i) / rate
+		var seg := mini(notes.size() - 1, int(t / dur * notes.size()))
+		var freq: float = notes[seg]
+		var v := sin(TAU * freq * t) * 0.32
+		if kind == "horn":
+			v = (sin(TAU * 370.0 * t) + sin(TAU * 466.0 * t)) * 0.2
+		if kind == "engine":
+			v = (sin(TAU * freq * t) + 0.5 * sin(TAU * freq * 2.0 * t)) * 0.3
+		v *= 1.0 - float(i) / frames * 0.55
+		data.encode_s16(i * 2, int(clampf(v, -1, 1) * 32767))
+	var stream := AudioStreamWAV.new()
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate = rate
+	stream.data = data
+	for ap in audio_players:
+		if not (ap as AudioStreamPlayer).playing:
+			(ap as AudioStreamPlayer).stream = stream
+			(ap as AudioStreamPlayer).play()
+			return
 
 func check_for_updates(manual: bool) -> void:
 	# Sprawdza GitHub Releases; brak internetu = cisza (ręcznie: komunikat).
@@ -821,15 +951,26 @@ func show_message(text: String) -> void:
 		hud_message.text = text
 	message_timer = 9.0
 
+func has_pending_mount() -> bool:
+	for p in parts_owned:
+		if str(p).begins_with("przerobka:") or str(p).begins_with("zadanie:"):
+			return true
+	return false
+
 func current_goal() -> String:
-	match tutorial_step:
-		0: return "Samouczek: jedź do sklepu auto-części (północny zachód)"
-		1: return "Samouczek: kup stół warsztatowy i podstawowe narzędzia"
-		2: return "Samouczek: wróć do garażu i postaw stół (E)"
-		_: return "Kontrakt: " + str(contract.get("nazwa", "—")) + " (J = wykonaj)"
+	if not has_table:
+		return "Samouczek 1/5: jedź do sklepu (I silnik → D → GAZ), kup ZESTAW STARTOWY 650 zł"
+	if not table_placed:
+		return "Samouczek 2/5: wróć do garażu, wysiądź (F) i postaw stół (E akcja)"
+	if has_pending_mount():
+		return "Samouczek 3/5: w garażu E → Montuj część właściwymi narzędziami"
+	if conversion_name == "" and task_reward_pending <= 0:
+		return "Samouczek 4/5: kup zadanie/przeróbkę w sklepie albo pracę u sąsiada (E przy drzwiach)"
+	if task_reward_pending > 0:
+		return "Samouczek 5/5: wsiądź (F), naciśnij J praca i odbierz nagrodę %d zł" % task_reward_pending
+	return "Kontrakt: " + str(contract.get("nazwa", "—")) + " — w aucie naciśnij J praca"
 
-
-func touch_button(parent: Node, text: String, anchor: int, pos: Vector2, size: Vector2, action: String, tap_key: int = 0) -> Button:
+func touch_button(parent: Node, text: String, anchor: int, pos: Vector2, size: Vector2, action: String, tap_key: int = 0, group: String = "common") -> Button:
 	var b := Button.new()
 	b.text = text
 	b.custom_minimum_size = size
@@ -837,46 +978,85 @@ func touch_button(parent: Node, text: String, anchor: int, pos: Vector2, size: V
 	b.set_anchors_preset(anchor)
 	b.position = pos
 	b.focus_mode = Control.FOCUS_NONE
-	b.modulate = Color(1, 1, 1, 0.82)
-	b.add_theme_font_size_override("font_size", 26)
+	b.mouse_filter = Control.MOUSE_FILTER_STOP
+	b.add_theme_font_size_override("font_size", 24)
+	var normal := StyleBoxFlat.new()
+	normal.bg_color = Color(0.04, 0.07, 0.12, 0.72)
+	normal.border_color = Color(1, 0.85, 0.25, 0.9)
+	normal.set_border_width_all(2)
+	normal.set_corner_radius_all(14)
+	var pressed := normal.duplicate() as StyleBoxFlat
+	pressed.bg_color = Color(0.95, 0.68, 0.08, 0.92)
+	b.add_theme_stylebox_override("normal", normal)
+	b.add_theme_stylebox_override("hover", normal)
+	b.add_theme_stylebox_override("pressed", pressed)
+	b.add_theme_color_override("font_color", Color.WHITE)
 	parent.add_child(b)
+	touch_buttons.append({"button": b, "group": group})
 	if tap_key != 0:
 		b.pressed.connect(func() -> void: handle_key(tap_key))
 	else:
 		b.button_down.connect(func() -> void: touch_held[action] = true)
 		b.button_up.connect(func() -> void: touch_held[action] = false)
+		b.mouse_exited.connect(func() -> void: touch_held[action] = false)
 	return b
+
+func refresh_touch_controls() -> void:
+	if touch_layer:
+		touch_layer.visible = show_touch and not menu_open
+	# Kluczowa zasada: w aucie tylko kontrolki auta, pieszo tylko chodzenie.
+	for entry in touch_buttons:
+		var b := entry["button"] as Button
+		var group := str(entry["group"])
+		b.visible = group == "common" or (group == "car" and in_car) or (group == "foot" and not in_car)
+	for i in range(gear_buttons.size()):
+		var gb := gear_buttons[i] as Button
+		gb.modulate = Color(1.25, 1.1, 0.55) if i == gear else Color.WHITE
+		gb.text = ("▶ " if i == gear else "") + ["P", "R", "N", "D"][i]
 
 func build_touch_controls() -> void:
 	# Przyciski dotykowe tylko na Androidzie / ekranie dotykowym; Windows ich nie widzi.
 	touch_layer = CanvasLayer.new()
 	touch_layer.layer = 5
 	add_child(touch_layer)
-	var show := OS.has_feature("android") or DisplayServer.is_touchscreen_available()
-	touch_layer.visible = show
+	show_touch = OS.has_feature("android") or DisplayServer.is_touchscreen_available()
+	touch_layer.visible = show_touch
 	var BL := Control.PRESET_BOTTOM_LEFT
 	var BR := Control.PRESET_BOTTOM_RIGHT
 	var TR := Control.PRESET_TOP_RIGHT
-	# Skręt / chodzenie w bok (obok minimapy), gaz i hamulec (prawy dół).
-	touch_button(touch_layer, "◀", BL, Vector2(188, -150), Vector2(96, 96), "left")
-	touch_button(touch_layer, "▶", BL, Vector2(298, -150), Vector2(96, 96), "right")
-	touch_button(touch_layer, "▲ GAZ", BR, Vector2(-272, -262), Vector2(112, 112), "gas")
-	touch_button(touch_layer, "▼ HAM.", BR, Vector2(-272, -140), Vector2(112, 112), "brake")
-	touch_button(touch_layer, "🛑", BR, Vector2(-384, -140), Vector2(96, 96), "handbrake")
-	# Akcje.
-	touch_button(touch_layer, "E akcja", BR, Vector2(-384, -252), Vector2(104, 84), "", KEY_E)
-	touch_button(touch_layer, "F wsiądź", BL, Vector2(18, -252), Vector2(104, 84), "", KEY_F)
-	touch_button(touch_layer, "I silnik", BL, Vector2(132, -252), Vector2(104, 84), "", KEY_I)
-	touch_button(touch_layer, "V widok", BL, Vector2(246, -252), Vector2(104, 84), "", KEY_V)
-	touch_button(touch_layer, "J praca", BL, Vector2(360, -252), Vector2(104, 84), "", KEY_J)
-	# Biegi automatu P R N D (prawa krawędź, pod listą zadań).
+	var TL := Control.PRESET_TOP_LEFT
+	# W AUCE: skręt lewo/prawo, duży GAZ i HAMULEC.
+	touch_button(touch_layer, "◀\nskręt", BL, Vector2(16, -132), Vector2(104, 104), "left", 0, "car")
+	touch_button(touch_layer, "▶\nskręt", BL, Vector2(132, -132), Vector2(104, 104), "right", 0, "car")
+	touch_button(touch_layer, "▲\nGAZ", BR, Vector2(-132, -268), Vector2(116, 124), "gas", 0, "car")
+	touch_button(touch_layer, "▼\nHAMULEC", BR, Vector2(-132, -132), Vector2(116, 116), "brake", 0, "car")
+	touch_button(touch_layer, "🛑 ręczny", BR, Vector2(-248, -132), Vector2(104, 116), "handbrake", 0, "car")
+	touch_button(touch_layer, "E\nakcja", BR, Vector2(-248, -268), Vector2(104, 124), "", KEY_E, "car")
+	touch_button(touch_layer, "F\nwysiądź", BL, Vector2(16, -252), Vector2(104, 104), "", KEY_F, "car")
+	touch_button(touch_layer, "I\nsilnik", BL, Vector2(132, -252), Vector2(104, 104), "", KEY_I, "car")
+	touch_button(touch_layer, "J\npraca", BL, Vector2(248, -252), Vector2(104, 104), "", KEY_J, "car")
+	touch_button(touch_layer, "L\nświatła", BL, Vector2(248, -132), Vector2(104, 104), "", KEY_L, "car")
+	touch_button(touch_layer, "H\npomoc", BL, Vector2(364, -252), Vector2(104, 104), "", KEY_H, "car")
+	# Biegi automatu P R N D — tylko w aucie, aktywny bieg podświetlony.
+	gear_buttons.clear()
 	var gears := [["P", KEY_1], ["R", KEY_2], ["N", KEY_3], ["D", KEY_4]]
 	for i in range(gears.size()):
-		touch_button(touch_layer, str(gears[i][0]), TR, Vector2(-84, 316 + i * 76), Vector2(68, 68), "", int(gears[i][1]))
-	# Menu / telefon / pomoc (dół, środek).
-	touch_button(touch_layer, "☰", BL, Vector2(540, -84), Vector2(68, 68), "", KEY_TAB)
-	touch_button(touch_layer, "📱", BL, Vector2(620, -84), Vector2(68, 68), "", KEY_N)
-	touch_button(touch_layer, "H", BL, Vector2(700, -84), Vector2(68, 68), "", KEY_H)
+		gear_buttons.append(touch_button(touch_layer, str(gears[i][0]), TR, Vector2(-368 + i * 76, 318), Vector2(68, 64), "", int(gears[i][1]), "car"))
+	# PIESZO: strzałki chodzenia (przód/tył/boki), akcja i wsiadanie. Żadnych kontrolek auta.
+	touch_button(touch_layer, "▲", BL, Vector2(116, -252), Vector2(92, 92), "walk_forward", 0, "foot")
+	touch_button(touch_layer, "▼", BL, Vector2(116, -148), Vector2(92, 92), "walk_back", 0, "foot")
+	touch_button(touch_layer, "◀", BL, Vector2(12, -148), Vector2(92, 92), "walk_left", 0, "foot")
+	touch_button(touch_layer, "▶", BL, Vector2(220, -148), Vector2(92, 92), "walk_right", 0, "foot")
+	touch_button(touch_layer, "E\nakcja", BR, Vector2(-132, -252), Vector2(116, 116), "", KEY_E, "foot")
+	touch_button(touch_layer, "F\nwsiądź", BR, Vector2(-132, -124), Vector2(116, 108), "", KEY_F, "foot")
+	touch_button(touch_layer, "J\npraca", BR, Vector2(-248, -252), Vector2(104, 116), "", KEY_J, "foot")
+	touch_button(touch_layer, "C\nauto", BR, Vector2(-248, -124), Vector2(104, 108), "", KEY_C, "foot")
+	# Wspólne: widok, zadania, telefon/nawigacja.
+	var CB := Control.PRESET_CENTER_BOTTOM
+	touch_button(touch_layer, "V widok", CB, Vector2(-176, -76), Vector2(104, 62), "", KEY_V, "common")
+	touch_button(touch_layer, "☰ zadania", CB, Vector2(-60, -76), Vector2(116, 62), "", KEY_TAB, "common")
+	touch_button(touch_layer, "📱 navi", CB, Vector2(68, -76), Vector2(104, 62), "", KEY_N, "common")
+	refresh_touch_controls()
 
 func update_hud() -> void:
 	if hud_money == null:
@@ -893,8 +1073,12 @@ func update_hud() -> void:
 	var gear_names := ["P", "R", "N", "D"]
 	var electric: bool = Logic.CARS[car_id]["elektryk"]
 	var energy := ("Bateria: %.0f%% • zasięg %.0f km" % [fuel, fuel * 3.2]) if electric else ("Paliwo: %.1f l • zasięg %.0f km" % [fuel, fuel * 12.0])
-	hud_speed.text = "%.0f km/h  bieg %s • silnik %s\nlimit 50 km/h\n%s\nWidok: %s (V)" % [
-		kmh, gear_names[gear], "ON" if engine_on else "OFF (I)", energy, "FPP" if fpp else "zza auta/postaci"]
+	hud_speed.visible = in_car
+	hud_speed.text = "%.0f km/h  bieg %s • silnik %s\nlimit 50 • %s" % [
+		kmh, gear_names[gear], "ON" if engine_on else "OFF (przycisk I)", energy]
+	hud_controls.visible = not (touch_layer and touch_layer.visible)
+	hud_controls.text = "W AUCE: I silnik • 1-4 / przyciski P R N D • W/GAZ jedź • S/HAMULEC hamuj (cofa tylko R) • A/D skręt • F wysiądź • E akcja • H pomoc tylko gdy zakopany/bez paliwa" if in_car else "PIESZO: WASD/strzałki chodzenie • E akcja • F wsiądź do auta • C zmień auto w garażu • J praca • N telefon • V widok"
+	refresh_touch_controls()
 	hud_speed.add_theme_color_override("font_color", Color(1, 0.35, 0.3) if kmh > 55 else Color.WHITE)
 	var lines: Array = ["📋 ZADANIA"]
 	lines.append("▶ TERAZ: " + current_goal())
@@ -916,6 +1100,8 @@ func update_hud() -> void:
 
 func add_money(amount: int) -> void:
 	money += amount
+	if amount >= 100:
+		play_sound("cash")
 	if money < 0:
 		debt += -money
 		money = 0
@@ -926,6 +1112,7 @@ func add_xp(amount: int) -> void:
 	while xp >= level * 300:
 		xp -= level * 300
 		level += 1
+		play_sound("success")
 		show_message("🎉 Awans! Poziom %d. Limit pożyczki i przeróbek rośnie." % level)
 	update_hud()
 
@@ -974,6 +1161,8 @@ func handle_key(key: int) -> void:
 		KEY_I:
 			if in_car:
 				toggle_engine()
+			else:
+				show_message("Silnik odpalisz tylko w aucie. Wsiądź przyciskiem/klawiszem F.")
 		KEY_1: set_gear(0)
 		KEY_2: set_gear(1)
 		KEY_3: set_gear(2)
@@ -987,18 +1176,27 @@ func handle_key(key: int) -> void:
 		KEY_H:
 			roadside_help()
 		KEY_C:
-			change_car()
+			if in_car:
+				show_message("Żeby zmienić auto: wysiądź (F) w garażu i naciśnij przycisk/klawisz C.")
+			else:
+				change_car()
 		KEY_L:
+			if not in_car:
+				show_message("Światła włączysz tylko w aucie (przycisk L).")
+				return
 			lights_on = not lights_on
 			for s in car.get("headlights", []):
-				(s as SpotLight3D).light_energy = 3.2 if lights_on else 0.0
+				(s as SpotLight3D).light_energy = 6.5 if lights_on else 0.0
 			show_message("Światła: " + ("włączone" if lights_on else "wyłączone"))
 		KEY_K:
 			animate_part("hood")
 		KEY_T:
 			animate_part("trunk")
 		KEY_G:
-			show_message("📯 BIIIIP!")
+			
+			if in_car:
+				play_sound("horn")
+			show_message("📯 BIIIIP!" if in_car else "Klakson działa tylko w aucie.")
 		KEY_U:
 			check_for_updates(true)
 		KEY_N:
@@ -1012,14 +1210,13 @@ func handle_key(key: int) -> void:
 		KEY_Y:
 			show_message("Wycieraczki pracują.")
 		KEY_R:
-			if not stuck:
-				car_pos = POS_GARAGE + Vector3(0, 0, -10)
-				speed = 0
-				show_message("Wróciłeś autem pod garaż.")
+			# R nie jest już teleportem ani cofaniem — cofanie tylko bieg R + HAMULEC.
+			show_message("Cofanie: w aucie wybierz bieg R (przycisk R / klawisz 2), potem przytrzymaj HAMULEC (S).")
 	update_hud()
 
 func set_gear(g: int) -> void:
 	if not in_car:
+		show_message("Biegi P R N D działają tylko w aucie. Wsiądź przyciskiem/klawiszem F.")
 		return
 	gear = g
 	show_message("Bieg automatu: " + ["P (parkowanie)", "R (wsteczny)", "N (luz)", "D (jazda)"][g])
@@ -1029,17 +1226,20 @@ func set_gear(g: int) -> void:
 func toggle_engine() -> void:
 	if engine_on:
 		engine_on = false
+		play_sound("door")
 		show_message("Silnik wyłączony.")
 		return
 	if fuel <= 0.05:
 		show_message("Brak paliwa/baterii! Stacja jest na południowym wschodzie, albo H = pomoc drogowa.")
 		return
-	if car_id == "golfik" and not engine_fixed and rng.randf() < 0.45:
-		show_message("Rozrusznik kręci… grat nie odpalił. Spróbuj jeszcze raz (I). Naprawa silnika w sklepie pomoże.")
+	engine_start_attempts += 1
+	if car_id == "golfik" and not engine_fixed and engine_start_attempts > 1 and rng.randf() < 0.25:
+		show_message("Rozrusznik kręci… grat nie odpalił. Naciśnij jeszcze raz przycisk I silnik.")
 		start_sequence("crank", 1.1, {})
 		return
 	engine_on = true
-	show_message("Silnik odpalony! Test zegarów OK. Bieg D = klawisz 4, gaz = W.")
+	play_sound("engine")
+	show_message("Silnik odpalony! Teraz przycisk D (klawisz 4), potem przytrzymaj GAZ (W).")
 	start_sequence("gauge_test", 0.9, {})
 
 func animate_part(part: String) -> void:
@@ -1052,6 +1252,7 @@ func animate_part(part: String) -> void:
 func toggle_enter_car() -> void:
 	if sequence.get("kind", "") == "enter":
 		return
+	touch_held.clear()
 	if in_car:
 		if absf(speed) > 0.6:
 			show_message("Najpierw zatrzymaj auto, potem wysiądź (F).")
@@ -1075,12 +1276,18 @@ func _process(delta: float) -> void:
 		if message_timer <= 0 and hud_message:
 			hud_message.text = ""
 	update_sequence(delta)
-	if not menu_open:
+	drive_hint_timer = maxf(0.0, drive_hint_timer - delta)
+	if not menu_open and str(sequence.get("kind", "")) != "enter":
 		if in_car:
 			drive(delta)
 		else:
 			walk(delta)
 	update_police(delta)
+	for house in houses:
+		if house.get("out", false):
+			var arm := (house["npc"] as Node3D).get_node_or_null("RekaR") as Node3D
+			if arm:
+				arm.rotation.z = -2.4 + sin(play_time * 7.0) * 0.45
 	update_auto_doors(delta)
 	update_day_night(delta)
 	update_phone()
@@ -1096,6 +1303,7 @@ func _process(delta: float) -> void:
 			hud_nav.text = "🧭 Cel: " + nav_text() + "\n(grat bez ekranu — kup telefon N)"
 		else:
 			hud_nav.text = ""
+		hud_nav.visible = hud_nav.text != ""
 	if minimap:
 		minimap.queue_redraw()
 	update_camera(delta)
@@ -1117,38 +1325,57 @@ func drive(delta: float) -> void:
 		steer_input = 1.0
 	if held("right", KEY_D) or Input.is_key_pressed(KEY_RIGHT):
 		steer_input = -1.0
-	steer = lerpf(steer, steer_input * 0.55, delta * 6.0)
+	steer = lerpf(steer, steer_input * 0.55, delta * 7.0)
 	var spec: Dictionary = Logic.CARS[car_id]
 	var vmax: float = float(spec["vmax"]) / 3.6
-	var accel: float = 22.0 / maxf(3.0, float(spec["przyspieszenie"]))
+	# Przyspieszenie MUSI być wyraźnie większe od oporu (wcześniej grat nie ruszał).
+	var accel: float = clampf(62.0 / maxf(3.0, float(spec["przyspieszenie"])), 3.4, 7.5)
 	if upgrades.get("silnik", false):
-		accel *= 1.45
+		accel *= 1.4
 		vmax *= 1.15
 	if fuel < 4.0:
-		accel *= 0.55
+		accel *= 0.65
 	var in_zone := zone_at(car_pos)
+	# Podpowiedzi zamiast cichego niedziałania.
+	if throttle != 0.0 and drive_hint_timer <= 0.0:
+		if not engine_on:
+			show_message("Auto nie jedzie, bo silnik jest wyłączony. Naciśnij przycisk I silnik.")
+			drive_hint_timer = 3.0
+		elif gear == 0 or gear == 2:
+			show_message("Auto nie jedzie na biegu %s. Wybierz przycisk D do przodu albo R do tyłu." % ["P", "R", "N", "D"][gear])
+			drive_hint_timer = 3.0
+		elif gear == 3 and throttle < 0 and speed <= 0.05:
+			show_message("HAMULEC zatrzymuje auto. Żeby cofać, wybierz bieg R i przytrzymaj HAMULEC.")
+			drive_hint_timer = 3.0
+		elif gear == 1 and throttle > 0 and speed >= -0.05:
+			show_message("Jesteś na biegu R. Do przodu wybierz bieg D i przytrzymaj GAZ.")
+			drive_hint_timer = 3.0
 	if engine_on and not stuck and fuel > 0:
 		if gear == 3 and throttle > 0:
-			speed += accel * delta * (1.0 - clampf(speed / vmax, 0, 1))
+			speed += accel * delta * (1.0 - clampf(speed / vmax, 0.0, 1.0))
 		elif gear == 1 and throttle < 0:
-			speed -= accel * 0.55 * delta
+			# Cofanie TYLKO na R + hamulec/gaz wsteczny.
+			speed -= accel * 0.62 * delta
 		elif throttle < 0 and speed > 0:
-			speed -= 9.0 * delta # hamulec
+			speed = move_toward(speed, 0.0, 10.0 * delta) # hamulec do przodu
 		elif throttle > 0 and speed < 0:
-			speed += 9.0 * delta
+			speed = move_toward(speed, 0.0, 10.0 * delta) # hamulec przy cofaniu
 	if held("handbrake", KEY_SPACE):
-		speed = move_toward(speed, 0, 14.0 * delta)
-	speed = move_toward(speed, 0, delta * (1.6 if in_zone == "" else 7.0))
-	speed = clampf(speed, -11.0, vmax)
+		speed = move_toward(speed, 0, 16.0 * delta)
+	# Opór toczenia/powietrza: mały i proporcjonalny, nie blokuje ruszania.
+	var drag := (0.55 if in_zone != "" else 0.12) + absf(speed) * 0.018
+	if throttle == 0.0 or not engine_on:
+		speed = move_toward(speed, 0, drag * delta * 3.0)
+	speed = clampf(speed, -9.0, vmax)
 	if gear == 0:
-		speed = move_toward(speed, 0, 20.0 * delta)
-	if absf(speed) > 0.05:
-		car_yaw += steer * speed * delta * 0.16
+		speed = move_toward(speed, 0, 24.0 * delta)
+	if absf(speed) > 0.03:
+		car_yaw += steer * speed * delta * 0.17
 		var forward := Vector3(-sin(car_yaw), 0, -cos(car_yaw))
 		var next := car_pos + forward * speed * delta
-		if collides(next, 1.15):
-			speed = -speed * 0.25
-			show_message("💥 Uderzyłeś w przeszkodę!")
+		if collides(next, 1.05):
+			speed = 0.0
+			show_message("💥 Uderzyłeś w przeszkodę! Cofnij biegiem R albo skręć.")
 		else:
 			odometer += absf(speed) * delta
 			car_pos = next
@@ -1162,32 +1389,38 @@ func drive(delta: float) -> void:
 	if in_zone != "" and not stuck:
 		if absf(speed) < 1.2:
 			stuck_timer += delta
-			var resist := 1.2
+			var resist := 1.6
 			if upgrades.get("opony", false) or upgrades.get("opony_terenowe", false):
-				resist = 3.2
+				resist = 3.6
 			if car_id == "pickup":
-				resist = 5.0
+				resist = 5.5
 			if stuck_timer > resist:
 				stuck = true
 				dig_count = 0
 				speed = 0
-				show_message("Zakopałeś się w %s! Odkop się łopatą (E x4) albo H = pomoc drogowa 250 zł." % ("śniegu" if in_zone == "snieg" else "błocie"))
+				show_message("Zakopałeś się w %s! Odkop się łopatą (przycisk E x4) albo H pomoc drogowa 250 zł." % ("śniegu" if in_zone == "snieg" else "błocie"))
 		else:
 			stuck_timer = 0
-			show_message("Głęboki %s — jedź dalej, nie zatrzymuj się!" % ("śnieg" if in_zone == "snieg" else "błoto"))
+			if drive_hint_timer <= 0.0:
+				show_message("Głęboki %s — jedź dalej, nie zatrzymuj się!" % ("śnieg" if in_zone == "snieg" else "błoto"))
+				drive_hint_timer = 3.0
 	else:
 		stuck_timer = 0
-	car_root.position = car_pos
+	car_root.position = car_pos + Vector3(0, sin(play_time * 18.0) * 0.008 * clampf(absf(speed) / 8.0, 0, 1), 0)
 	car_root.rotation.y = car_yaw
+	if car.has("body"):
+		var body_node := car["body"] as Node3D
+		body_node.rotation.z = clampf(-steer * speed * 0.006, -0.045, 0.045)
+		body_node.rotation.x = clampf(-throttle * 0.012 if engine_on else 0.0, -0.02, 0.02)
 	# Koła: skręt + obrót, kierownica razem z nimi.
 	var wheels: Array = car.get("wheels", [])
 	for i in range(wheels.size()):
 		if i < 2:
 			(wheels[i] as Node3D).rotation.y = steer
-	for s in car.get("spins", []):
-		(s as Node3D).rotation.x -= speed * delta / 0.34
+	for sp in car.get("spins", []):
+		(sp as Node3D).rotation.x -= speed * delta / 0.34
 	if car.has("steering"):
-		(car["steering"] as Node3D).rotation.z = -steer * 2.4
+		(car["steering"] as Node3D).rotation.z = -steer * 2.2
 	# Wskazówki zegarów.
 	var needles: Array = car.get("needles", [])
 	if needles.size() >= 2:
@@ -1218,13 +1451,13 @@ func walk(delta: float) -> void:
 	var move := Vector3.ZERO
 	var forward := Vector3(-sin(player_yaw), 0, -cos(player_yaw))
 	var right := Vector3(cos(player_yaw), 0, -sin(player_yaw))
-	if held("gas", KEY_W):
+	if held("walk_forward", KEY_W) or Input.is_key_pressed(KEY_UP):
 		move += forward
-	if held("brake", KEY_S):
+	if held("walk_back", KEY_S) or Input.is_key_pressed(KEY_DOWN):
 		move -= forward
-	if held("left", KEY_A):
+	if held("walk_left", KEY_A) or Input.is_key_pressed(KEY_LEFT):
 		move -= right
-	if held("right", KEY_D):
+	if held("walk_right", KEY_D) or Input.is_key_pressed(KEY_RIGHT):
 		move += right
 	if move.length() > 0.01:
 		move = move.normalized() * (7.5 if Input.is_key_pressed(KEY_SHIFT) else 4.6) * delta
@@ -1233,7 +1466,13 @@ func walk(delta: float) -> void:
 			player_pos = next
 			player_pos.x = clampf(player_pos.x, -128, 128)
 			player_pos.z = clampf(player_pos.z, -92, 92)
-	player.position = player_pos
+	if move.length() > 0.01:
+		walk_anim_t += delta * 9.0
+	for arm_name in ["RekaL", "RekaR"]:
+		var arm := player.get_node_or_null(arm_name) as Node3D
+		if arm and carried_item.is_empty():
+			arm.rotation.x = sin(walk_anim_t) * (0.65 if arm_name == "RekaL" else -0.65)
+	player.position = player_pos + Vector3(0, absf(sin(walk_anim_t)) * 0.05 if move.length() > 0.01 else 0.0, 0)
 	player.rotation.y = player_yaw + PI
 	player.visible = not fpp
 	if carried_node:
@@ -1247,7 +1486,7 @@ func update_camera(_delta: float) -> void:
 		player.visible = false
 		if fpp:
 			var seat: Vector3 = car.get("seat_pos", Vector3(-0.39, 1.25, 0.4))
-			var head_local := seat + Vector3(0, 0.54, 0.36)
+			var head_local := seat + Vector3(0, 0.5, 0.28)
 			var head := car_root.to_global(head_local)
 			camera.global_position = head
 			camera.rotation = Vector3(pitch, car_yaw + player_yaw, 0)
@@ -1299,6 +1538,8 @@ func nearest_interactable() -> Dictionary:
 func open_menu(title: String) -> void:
 	menu_open = true
 	menu_panel.visible = true
+	touch_held.clear()
+	refresh_touch_controls()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	for c in menu_box.get_children():
 		c.queue_free()
@@ -1310,13 +1551,26 @@ func open_menu(title: String) -> void:
 func close_menu() -> void:
 	menu_open = false
 	menu_panel.visible = false
-	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	touch_held.clear()
+	if not OS.has_feature("android"):
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	refresh_touch_controls()
 
 func menu_button(text: String, callable: Callable) -> void:
 	var b := Button.new()
 	b.text = text
-	b.custom_minimum_size = Vector2(600, 44)
-	b.add_theme_font_size_override("font_size", 20)
+	b.custom_minimum_size = Vector2(620, 52)
+	b.add_theme_font_size_override("font_size", 21)
+	var bs := StyleBoxFlat.new()
+	bs.bg_color = Color(0.1, 0.16, 0.24, 0.95)
+	bs.border_color = Color(1, 0.85, 0.25, 0.7)
+	bs.set_border_width_all(2)
+	bs.set_corner_radius_all(12)
+	b.add_theme_stylebox_override("normal", bs)
+	var bsp := bs.duplicate() as StyleBoxFlat
+	bsp.bg_color = Color(0.95, 0.68, 0.08, 0.95)
+	b.add_theme_stylebox_override("pressed", bsp)
+	b.pressed.connect(func() -> void: play_sound("click"))
 	b.pressed.connect(callable)
 	menu_box.add_child(b)
 
@@ -1335,6 +1589,9 @@ func interact() -> void:
 		take_from_shelf(hover_item)
 		return
 	var near := nearest_interactable()
+	if in_car and not near.is_empty() and not ["garage", "shop_menu"].has(str(near.get("action", ""))):
+		show_message("Tu działasz pieszo: zatrzymaj auto, wysiądź przyciskiem/klawiszem F, potem E akcja.")
+		return
 	if near.is_empty():
 		show_message("Tu nic nie ma. Podejdź do sklepu, banku, myjni, stacji, garażu albo drzwi sąsiada.")
 		return
@@ -1364,22 +1621,40 @@ func dig_out() -> void:
 		show_message("Kopiesz… %d/4" % dig_count)
 
 func roadside_help() -> void:
+	# H = TYLKO pomoc drogowa. Nigdy nie cofa auta i nie pobiera kasy bez potrzeby.
+	if not in_car:
+		show_message("Pomoc drogowa (H) działa tylko, gdy siedzisz w aucie.")
+		return
+	if not stuck and fuel > 0.5:
+		show_message("Pomoc drogowa nie jest potrzebna: auto nie jest zakopane i ma paliwo/baterię. Nic nie zapłaciłeś.")
+		return
 	add_money(-250)
 	stuck = false
-	if fuel < 5.0:
+	dig_count = 0
+	speed = 0.0
+	gear = 0
+	engine_on = false
+	if fuel < 12.0:
 		fuel = 12.0
-		show_message("Pomoc drogowa: dolano paliwa/doładowano baterię i wyciągnięto auto. Koszt 250 zł.")
+	# Laweta stawia auto na najbliższej drodze (nie przesuwa go do tyłu).
+	if absf(car_pos.z) < 45.0:
+		car_pos = Vector3(clampf(car_pos.x, -110.0, 110.0), 0, 2.6)
+		car_yaw = -PI / 2.0
 	else:
-		show_message("Pomoc drogowa wyciągnęła auto. Koszt 250 zł.")
-	car_pos += Vector3(0, 0, 6)
+		car_pos = POS_GARAGE + Vector3(0, 0, -10)
+		car_yaw = 0.0
 	car_root.position = car_pos
+	car_root.rotation.y = car_yaw
+	player_pos = car_pos
+	show_message("Pomoc drogowa: auto stoi na drodze, dolano paliwa/doładowano. Koszt 250 zł. Silnik I, potem bieg D.")
+	refresh_touch_controls()
 
 func change_car() -> void:
 	if car_pos.distance_to(POS_GARAGE) > 16.0:
-		show_message("Auto zmienisz tylko w garażu (C).")
+		show_message("Auto zmienisz tylko w garażu: podejdź pieszo do garażu i naciśnij przycisk C zmień auto.")
 		return
 	if owned_cars.size() < 2:
-		show_message("Masz tylko jedno auto. Kup lepsze w sklepie albo zbuduj od zera.")
+		show_message("Masz tylko jedno auto, więc C nic nie zmieni. Kup lepsze w sklepie albo zbuduj od zera, potem C w garażu.")
 		return
 	var idx := owned_cars.find(car_id)
 	car_id = str(owned_cars[(idx + 1) % owned_cars.size()])
@@ -1404,11 +1679,19 @@ func take_from_shelf(entry: Dictionary) -> void:
 
 func grant_item(it: Dictionary) -> void:
 	var id := str(it.get("id", ""))
-	if id == "stol_warsztatowy":
+	if id == "zestaw_startowy":
+		has_table = true
+		for key in ["srubokret", "klucze", "lewarek", "klucz_kol", "mlotek", "poziomica", "tester", "lopata_snieg", "szpadel", "zestaw_mycie"]:
+			tools_owned[key] = true
+		tutorial_step = maxi(tutorial_step, 2)
+		refresh_garage_table()
+		play_sound("success")
+		show_message("ZESTAW STARTOWY kupiony: stół + 10 narzędzi! Wróć do garażu, wysiądź (F), postaw stół (E akcja).")
+	elif id == "stol_warsztatowy":
 		has_table = true
 		if tutorial_step < 2:
 			tutorial_step = 2
-		show_message("Kupiono stół warsztatowy. Wróć do garażu i postaw go (E).")
+		show_message("Kupiono stół. Wróć do garażu, wysiądź przyciskiem F i postaw go przyciskiem E akcja.")
 	elif id == "stol_pro":
 		table_pro = true
 		has_table = true
@@ -1452,7 +1735,7 @@ func grant_item(it: Dictionary) -> void:
 		show_message("Nowe opony: trudniej się zakopać.")
 	elif id == "telefon":
 		has_phone = true
-		show_message("Kupiono telefon z nawigacją za 499 zł! Naciśnij N: wyjmiesz telefon i położysz go na uchwycie w aucie albo weźmiesz w rękę pieszo.")
+		show_message("Kupiono telefon! Naciśnij przycisk 📱 navi (klawisz N): położysz telefon na uchwycie albo weźmiesz w rękę.")
 		start_sequence("phone", 1.6, {})
 	elif id == "lakierowanie":
 		paint_menu()
@@ -1512,6 +1795,7 @@ func shop_list_menu(kind: String) -> void:
 			menu_button("%s — %d zł (%s)" % [str(spec["nazwa"]), int(spec["cena"]), str(spec["opis"])], func() -> void: buy_item(item); close_menu())
 	else:
 		var basics: Array = [
+			{"id": "zestaw_startowy", "nazwa": "⭐ ZESTAW STARTOWY: stół + 10 narzędzi (samouczek)", "cena": 650},
 			{"id": "stol_warsztatowy", "nazwa": "Stół warsztatowy", "cena": 250},
 			{"id": "stol_pro", "nazwa": "Stół PRO (+10% nagród)", "cena": 900},
 			{"id": "naprawa_silnika", "nazwa": "Naprawa silnika grata", "cena": 700},
@@ -1672,6 +1956,7 @@ func mount_stage(part_id: String, stage: int) -> void:
 			var kind := part_id.trim_prefix("zadanie:")
 			upgrades[kind] = true
 			conversion_name = kind
+			task_reward_pending = {"plug": 1600, "neony": 1050, "opony_terenowe": 1900}.get(kind, 800)
 		else:
 			conversion_id = part_id.trim_prefix("przerobka:")
 			conversion_name = conversion_id
@@ -1681,7 +1966,8 @@ func mount_stage(part_id: String, stage: int) -> void:
 		apply_conversion_visual()
 		close_menu()
 		add_xp(120)
-		show_message("Zamontowano: %s! Teraz pracuj przeróbką (J) albo sprzedaj auto sąsiadowi drożej." % conversion_name)
+		show_message("Zamontowano: %s! Wsiądź (F) i naciśnij J praca, żeby odebrać nagrodę, albo sprzedaj auto sąsiadowi drożej." % conversion_name)
+		play_sound("success")
 		return
 	var need: String = stages[stage][0]
 	open_menu("🛠️ Montaż — etap %d/%d" % [stage + 1, stages.size()])
@@ -1706,7 +1992,7 @@ func build_step() -> void:
 	if build_stage < 0:
 		build_stage = 0
 	if build_stage >= parts.size():
-		show_message("Auto od zera jest już zbudowane! Zmień na nie auto w garażu (C).")
+		show_message("Auto od zera jest zbudowane! W garażu naciśnij przycisk C zmień auto.")
 		return
 	var part: Dictionary = parts[build_stage]
 	if not parts_owned.has(str(part["id"])):
@@ -1724,7 +2010,7 @@ func build_step() -> void:
 		if not owned_cars.has("zbudowane"):
 			owned_cars.append("zbudowane")
 		add_xp(400)
-		show_message("🎉 Auto zbudowane od zera odpala! Zmień na nie auto w garażu (C), przerabiaj i sprzedaj drożej.")
+		show_message("🎉 Auto od zera odpala! W garażu naciśnij przycisk C zmień auto.")
 	else:
 		show_message("Zamontowano: %s. Etap %d/17 — naciskaj E w garażu dalej." % [str(part["nazwa"]), build_stage])
 
@@ -1949,7 +2235,7 @@ func neighbor_work(idx: int) -> void:
 		neighbor_job["idx"] = idx
 		state["rest_until"] = play_time + 45.0
 		neighbor_state[str(nb["imie"])] = state
-		neighbor_say(idx, "Tak! Praca dla ciebie: %s za %d zł. Naciśnij J przy moim domu." % [str(neighbor_job["nazwa"]), int(neighbor_job["zaplata"])])
+		neighbor_say(idx, "Tak! Praca dla ciebie: %s za %d zł. Naciśnij przycisk J praca przy moim domu." % [str(neighbor_job["nazwa"]), int(neighbor_job["zaplata"])])
 	else:
 		neighbor_say(idx, "Dziś nie mam pracy, przyjdź później.")
 	update_hud()
@@ -1971,7 +2257,13 @@ func neighbor_donation(idx: int) -> void:
 		neighbor_say(idx, "Nie dam, sam ledwo wiążę koniec z końcem.")
 
 func do_work() -> void:
+	if sequence.get("kind", "") != "":
+		return
 	if not neighbor_job.is_empty():
+		var idx := int(neighbor_job.get("idx", -1))
+		if idx >= 0 and idx < houses.size() and (player_pos if not in_car else car_pos).distance_to(houses[idx]["door_pos"]) > 7.0:
+			show_message("Praca jest przy domu sąsiada — jedź tam według nawigacji, wysiądź (F) i naciśnij J praca.")
+			return
 		var tool := str(neighbor_job.get("tool", ""))
 		if tool != "" and not tools_owned.has(tool):
 			show_message("Do tej pracy trzeba: %s (kup w sklepie)." % str(Logic.TOOLS[tool]["nazwa"]))
@@ -1979,9 +2271,15 @@ func do_work() -> void:
 		start_sequence("job", 2.5, {})
 		return
 	if conversion_name != "" or upgrades.get("plug", false):
+		if not in_car:
+			show_message("Praca przeróbką: wsiądź do auta (F), potem naciśnij J praca.")
+			return
 		start_sequence("conversion_work", 3.0, {})
 		return
 	if not contract.is_empty():
+		if not in_car:
+			show_message("Kontrakt wykonasz autem: wsiądź (F), potem naciśnij J praca.")
+			return
 		start_sequence("contract", 3.0, {})
 		return
 	show_message("Brak pracy. Zapytaj sąsiada o pracę albo zamontuj przeróbkę.")
@@ -2190,12 +2488,14 @@ func update_sequence(delta: float) -> void:
 				player_pos = car_pos + Vector3(-2.4, 0, 0).rotated(Vector3.UP, car_yaw)
 				player_yaw = car_yaw
 				player.visible = not fpp
-				show_message("Wysiadłeś z auta. WASD chodzenie, E akcja, F wsiadanie.")
+				show_message("Wysiadłeś. Teraz masz strzałki chodzenia, E akcja i F wsiądź. Kontrolki auta zniknęły.")
 			else:
 				in_car = true
 				player.visible = false
 				player_yaw = 0
-				show_message("Siedzisz za kierownicą. I = silnik, 4 = bieg D, W = gaz.")
+				show_message("Siedzisz za kierownicą. I silnik, przycisk D, potem przytrzymaj GAZ.")
+			touch_held.clear()
+			refresh_touch_controls()
 		"wash":
 			car_dirty = false
 			spawn_car()
@@ -2215,6 +2515,9 @@ func update_sequence(delta: float) -> void:
 			neighbor_job = {}
 		"conversion_work":
 			var pay2 := 350 + level * 60
+			if task_reward_pending > 0:
+				pay2 += task_reward_pending
+				task_reward_pending = 0
 			if table_pro:
 				pay2 = int(pay2 * 1.1)
 			add_money(pay2)
@@ -2289,9 +2592,9 @@ func draw_minimap() -> void:
 	minimap.draw_string(ThemeDB.fallback_font, Vector2(6, 16), "MAPA", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color.WHITE)
 
 func nav_target() -> Dictionary:
-	if tutorial_step <= 1:
+	if not has_table or (table_placed and conversion_name == "" and not has_pending_mount() and task_reward_pending <= 0):
 		return {"pos": POS_SHOP + Vector3(0, 0, 12), "nazwa": "Sklep auto-części"}
-	if tutorial_step == 2:
+	if not table_placed or has_pending_mount():
 		return {"pos": POS_GARAGE, "nazwa": "Garaż"}
 	if not neighbor_job.is_empty():
 		var idx := int(neighbor_job.get("idx", 0))
@@ -2356,7 +2659,7 @@ func save_game() -> void:
 		"engine_fixed": engine_fixed, "body_fixed": body_fixed, "upgrades": upgrades,
 		"conversion_id": conversion_id, "conversion_name": conversion_name,
 		"fuel": fuel, "loan": loan, "build_stage": build_stage, "parts_owned": parts_owned,
-		"sold_to": sold_to, "wanted": wanted, "has_phone": has_phone,
+		"sold_to": sold_to, "wanted": wanted, "has_phone": has_phone, "task_reward_pending": task_reward_pending,
 	}
 	var f := FileAccess.open("user://caredit_save.json", FileAccess.WRITE)
 	if f:
@@ -2398,6 +2701,7 @@ func load_game() -> void:
 	sold_to = d.get("sold_to", [])
 	wanted = int(d.get("wanted", 0))
 	has_phone = bool(d.get("has_phone", false))
+	task_reward_pending = int(d.get("task_reward_pending", 0))
 	car_rust = not body_fixed
 
 func run_self_test() -> void:
@@ -2410,6 +2714,81 @@ func run_self_test() -> void:
 	ok = ok and shop_shelf_items.size() >= 32
 	ok = ok and houses.size() == 12
 	ok = ok and Updater.self_test()
+	# Ścieżka gracza: silnik -> D -> GAZ rusza, HAMULEC zatrzymuje, R cofa.
+	in_car = true
+	engine_on = true
+	gear = 3
+	speed = 0.0
+	car_pos = Vector3(0, 0, 0)
+	car_yaw = 0.0
+	touch_held = {"gas": true}
+	for i in range(30):
+		drive(1.0 / 30.0)
+	ok = ok and speed > 2.0 and car_pos.z < -0.5
+	touch_held = {"brake": true}
+	for i in range(60):
+		drive(1.0 / 30.0)
+	ok = ok and absf(speed) < 0.2
+	gear = 1
+	for i in range(30):
+		drive(1.0 / 30.0)
+	ok = ok and speed < -1.0
+	# H bez potrzeby: bez opłaty i bez przesunięcia auta.
+	speed = 0.0
+	gear = 0
+	stuck = false
+	fuel = 18.0
+	var money_before := money
+	var pos_before := car_pos
+	roadside_help()
+	ok = ok and money == money_before and car_pos == pos_before
+	# Kontrolki zależne od stanu.
+	show_touch = true
+	touch_layer.visible = true
+	in_car = false
+	refresh_touch_controls()
+	var foot_ok := true
+	var car_hidden := true
+	for entry in touch_buttons:
+		var b := entry["button"] as Button
+		if str(entry["group"]) == "car" and b.visible:
+			car_hidden = false
+		if str(entry["group"]) == "foot" and not b.visible:
+			foot_ok = false
+	ok = ok and foot_ok and car_hidden
+	in_car = true
+	refresh_touch_controls()
+	for entry in touch_buttons:
+		var b2 := entry["button"] as Button
+		if str(entry["group"]) == "foot" and b2.visible:
+			ok = false
+	touch_held.clear()
+	# Ścieżka zarabiania: zestaw startowy -> stół -> zadanie -> montaż -> nagroda J.
+	money = 1000
+	has_table = false
+	table_placed = false
+	tools_owned.clear()
+	parts_owned.clear()
+	conversion_name = ""
+	task_reward_pending = 0
+	buy_item({"id": "zestaw_startowy", "nazwa": "Zestaw", "cena": 650})
+	ok = ok and money == 350 and has_table and tools_owned.size() >= 10
+	garage_menu()
+	close_menu()
+	ok = ok and table_placed
+	money += 1000
+	parts_owned.append("zadanie:neony")
+	for stage in range(8):
+		mount_stage("zadanie:neony", stage)
+	close_menu()
+	ok = ok and conversion_name == "neony" and task_reward_pending == 1050
+	in_car = true
+	sequence = {}
+	var money_before_work := money
+	do_work()
+	ok = ok and str(sequence.get("kind", "")) == "conversion_work"
+	update_sequence(3.1)
+	ok = ok and money > money_before_work + 1050 and task_reward_pending == 0
 	print("CarEdit self-test: ", "OK" if ok else "FAIL",
 		" przeróbek=", Logic.conversions().size(),
 		" części=", Logic.build_parts().size(),
@@ -2461,7 +2840,7 @@ func setup_screenshot(which: String) -> void:
 			time_of_day = 22.0
 			lights_on = true
 			for sl in car.get("headlights", []):
-				(sl as SpotLight3D).light_energy = 3.2
+				(sl as SpotLight3D).light_energy = 6.5
 			car_pos = Vector3(-58, 0, 2.6)
 			car_yaw = -PI / 2.0
 			car_root.position = car_pos
@@ -2510,9 +2889,35 @@ func setup_screenshot(which: String) -> void:
 			car_yaw = -PI / 2.0
 			car_root.position = car_pos
 			car_root.rotation.y = car_yaw
-			if touch_layer:
-				touch_layer.visible = true
+			show_touch = true
+			refresh_touch_controls()
 			shot_mode = false
+		"touchfoot":
+			in_car = false
+			fpp = true
+			player_pos = POS_SHOP + Vector3(0, 0, 13)
+			player_yaw = 0.0
+			show_touch = true
+			refresh_touch_controls()
+			refresh_touch_controls()
+			shot_mode = false
+		"menu":
+			in_car = false
+			fpp = true
+			player_pos = POS_SHOP + Vector3(0, 0, 13)
+			player_yaw = 0.0
+			show_touch = true
+			refresh_touch_controls()
+			shop_menu()
+			shot_mode = false
+		"garaz":
+			in_car = false
+			fpp = false
+			car_pos = POS_GARAGE + Vector3(0, 0, -2)
+			car_root.position = car_pos
+			player_pos = POS_GARAGE + Vector3(5, 0, -8)
+			camera.global_position = POS_GARAGE + Vector3(7.5, 4.2, -11)
+			camera.look_at(POS_GARAGE + Vector3(0, 1, 0), Vector3.UP)
 		"stacja":
 			in_car = false
 			fpp = false
