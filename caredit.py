@@ -10,6 +10,13 @@ import sys
 import textwrap
 from pathlib import Path
 
+# Konsola Windows w CI (cp1252) nie umie polskich znakow - wymus UTF-8.
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
 if "--self-test" in sys.argv:
     from game_logic import run_self_test
     raise SystemExit(run_self_test())
