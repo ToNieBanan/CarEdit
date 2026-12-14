@@ -1,6 +1,9 @@
-name: Build CarEdit EXE
+# CarEdit — eksport Godot 4.7.2 na Windows (jeden plik CarEdit.exe, PCK w środku)
+# i publikacja w Releases pod tagiem v1.0. Każdy push na main nadpisuje v1.0
+# świeżą wersją gry (ten sam tag, asset CarEdit.exe podmieniany).
+name: Build CarEdit.exe (Godot 4.7.2)
 
-on:
+"on":
   push:
     branches: [main]
   workflow_dispatch:
@@ -9,69 +12,180 @@ permissions:
   contents: write
 
 concurrency:
-  group: build-caredit-exe
+  group: build-exe-${{ github.ref }}
   cancel-in-progress: true
+
+env:
+  GODOT_VERSION: 4.7.2-stable
+  GODOT_TEMPLATES_VERSION: 4.7.2.stable
 
 jobs:
   build:
-    runs-on: windows-latest
-    timeout-minutes: 45
-    env:
-      PYTHONUTF8: "1"
-      PYTHONIOENCODING: utf-8
+    name: Eksport Windows + publikacja v1.0
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - name: Pobierz kod
+        uses: actions/checkout@v4
 
-      - name: Set up Python 3.11
-        uses: actions/setup-python@v5
+      - name: Cache pobrań Godota (edytor + export templates)
+        id: godot-cache
+        uses: actions/cache@v4
         with:
-          python-version: "3.11.9"
+          path: ~/godot-downloads
+          key: godot-4.7.2-stable-linux-x86_64-templates-v1
 
-      - name: Install pinned dependencies
+      - name: Pobierz Godot 4.7.2 i export templates
+        if: steps.godot-cache.outputs.cache-hit != 'true'
         run: |
-          python -m pip install --upgrade pip==24.3.1
-          pip install ursina==7.0.0 Pillow==11.0.0 pyinstaller==6.11.1
+          set -euo pipefail
+          mkdir -p ~/godot-downloads
+          base="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}"
+          curl -fL --retry 5 --retry-delay 5 \
+            -o ~/godot-downloads/Godot_v${GODOT_VERSION}_linux.x86_64.zip \
+            "${base}/Godot_v${GODOT_VERSION}_linux.x86_64.zip"
+          curl -fL --retry 5 --retry-delay 5 \
+            -o ~/godot-downloads/Godot_v${GODOT_VERSION}_export_templates.tpz \
+            "${base}/Godot_v${GODOT_VERSION}_export_templates.tpz"
+          ls -lh ~/godot-downloads
 
-      - name: Generate textures and icon
-        run: python make_assets.py
-
-      - name: Test game logic (unit tests + self-test)
+      - name: Zainstaluj Godota i templates
         run: |
-          python -m unittest discover -s tests -v
-          python caredit.py --self-test
-          if ($LASTEXITCODE -ne 0) { exit 1 }
+          set -euo pipefail
+          mkdir -p ~/godot-bin
+          unzip -q -o ~/godot-downloads/Godot_v${GODOT_VERSION}_linux.x86_64.zip -d ~/godot-bin
+          godot_bin="$HOME/godot-bin/Godot_v${GODOT_VERSION}_linux.x86_64"
+          chmod +x "$godot_bin"
+          echo "GODOT=$godot_bin" >> "$GITHUB_ENV"
 
-      # Bez --strip i bez Cython: wcześniej psuły exe (błąd ładowania DLL).
-      - name: Build CarEdit.exe (PyInstaller onefile)
+          templates_dir="$HOME/.local/share/godot/export_templates/${GODOT_TEMPLATES_VERSION}"
+          mkdir -p "$templates_dir" /tmp/godot-templates
+          # .tpz to zip z folderem templates/ w środku — jego zawartość ląduje
+          # bezpośrednio w katalogu wersji templates.
+          unzip -q -o ~/godot-downloads/Godot_v${GODOT_VERSION}_export_templates.tpz -d /tmp/godot-templates
+          cp -a /tmp/godot-templates/templates/. "$templates_dir/"
+          echo "Wersja templates: $(cat "$templates_dir/version.txt")"
+          test -f "$templates_dir/windows_release_x86_64.exe"
+          "$godot_bin" --version
+
+      - name: Import projektu (headless)
         run: |
-          pyinstaller --onefile --windowed --noconfirm --clean `
-            --name CarEdit --icon icon.ico `
-            --add-data "assets;assets" `
-            --collect-all ursina --collect-all panda3d `
-            caredit.py
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-          Get-Item dist\CarEdit.exe | Select-Object Name, Length
+          set -euo pipefail
+          log="$RUNNER_TEMP/import.log"
+          timeout 600 "$GODOT" --headless --path . --import 2>&1 | tee "$log"
+          # Import kończy się kodem 0 także przy brakującym skrypcie sceny
+          # (np. main.tscn wskazuje nieistniejący scripts/main.gd), a smoke
+          # test tego potem nie widzi — dlatego bramką jest też log importu.
+          if grep -qE 'SCRIPT ERROR|Parse Error|Failed loading resource|Failed to load script' "$log"; then
+            echo "::error::Import zgłosił błędy ładowania zasobów/skryptów (log powyżej)."
+            exit 1
+          fi
 
-      - name: Smoke test built exe (--self-test)
+      - name: Walidacja skryptów (scripts/*.gd)
         run: |
-          $p = Start-Process -FilePath dist\CarEdit.exe -ArgumentList "--self-test" -Wait -PassThru
-          Write-Host "CarEdit.exe --self-test exit code: $($p.ExitCode)"
-          if ($p.ExitCode -ne 0) { exit 1 }
+          set -uo pipefail
+          shopt -s nullglob
+          scripts=(scripts/*.gd)
+          if [ "${#scripts[@]}" -eq 0 ]; then
+            echo "::warning::Brak skryptów w scripts/*.gd — pomijam walidację."
+            exit 0
+          fi
+          fail=0
+          for script in "${scripts[@]}"; do
+            echo "== $script"
+            log="$RUNNER_TEMP/check-$(basename "$script").log"
+            if ! timeout 120 "$GODOT" --headless --path . --check-only --script "res://$script" 2>&1 | tee "$log"; then
+              echo "::error file=$script::--check-only zwrócił błąd dla $script"
+              fail=1
+            fi
+            # Godot czasem kończy się kodem 0 mimo błędu parsowania — sprawdzamy też log.
+            if grep -qE 'SCRIPT ERROR|Parse Error|Failed to load script' "$log"; then
+              echo "::error file=$script::Błąd skryptu w $script (szczegóły w logu powyżej)"
+              fail=1
+            fi
+          done
+          exit "$fail"
 
-      - name: Publish CarEdit.exe to Releases v1.0
-        uses: softprops/action-gh-release@v2
+      - name: Smoke test (export-pack + uruchomienie pck headless)
+        run: |
+          set -euo pipefail
+          # PCK ląduje poza projektem, żeby nie trafił do eksportu exe.
+          timeout 600 "$GODOT" --headless --path . --export-pack "Windows Desktop" "$RUNNER_TEMP/CarEdit-smoke.pck"
+          test -s "$RUNNER_TEMP/CarEdit-smoke.pck"
+          log="$RUNNER_TEMP/smoke.log"
+          # --quit-after liczy iteracje pętli gry, nie sekundy.
+          timeout 120 "$GODOT" --headless --main-pack "$RUNNER_TEMP/CarEdit-smoke.pck" --quit-after 120 >"$log" 2>&1 || {
+            cat "$log"
+            echo "::error::Gra nie uruchomiła się z wyeksportowanego pck."
+            exit 1
+          }
+          cat "$log"
+          # Sam kod wyjścia nie wystarcza: Godot zwraca 0 także przy błędzie skryptu
+          # głównej sceny, więc bramką jest brak błędów w logu.
+          if grep -qE 'SCRIPT ERROR|Parse Error|Failed loading resource|Failed to load' "$log"; then
+            echo "::error::Smoke test wykrył błędy przy starcie gry (log powyżej)."
+            exit 1
+          fi
+          if grep -qE '^ERROR:' "$log"; then
+            echo "::warning::Smoke test: w logu są linie ERROR: (nie blokują publikacji, sprawdź log)."
+          fi
+          echo "Smoke test OK — gra wystartowała z pck bez błędów skryptów."
+
+      - name: Eksport CarEdit.exe (Windows Desktop, release)
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          log="$RUNNER_TEMP/export.log"
+          timeout 600 "$GODOT" --headless --path . --export-release "Windows Desktop" "$GITHUB_WORKSPACE/build/CarEdit.exe" 2>&1 | tee "$log"
+          if grep -qE 'SCRIPT ERROR|Parse Error|Failed loading resource|Failed to load script' "$log"; then
+            echo "::error::Eksport zgłosił błędy skryptów/zasobów (log powyżej)."
+            exit 1
+          fi
+
+      - name: Weryfikacja CarEdit.exe
+        run: |
+          set -euo pipefail
+          test -f build/CarEdit.exe
+          size=$(stat -c%s build/CarEdit.exe)
+          echo "Rozmiar CarEdit.exe: $size bajtów"
+          # Szablon release Godota ma kilkadziesiąt MB; mały plik = coś poszło źle.
+          if [ "$size" -lt 5000000 ]; then
+            echo "::error::CarEdit.exe jest podejrzanie mały ($size bajtów)."
+            exit 1
+          fi
+          file build/CarEdit.exe
+          file build/CarEdit.exe | grep -q 'PE32+ executable'
+          file build/CarEdit.exe | grep -qi 'x86-64'
+          ls -lh build/
+
+      - name: Artefakt (kopia zapasowa buildu)
+        uses: actions/upload-artifact@v4
+        with:
+          name: CarEdit-exe
+          path: build/CarEdit.exe
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Publikacja w Releases (tag v1.0)
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: v1.0
           name: CarEdit v1.0
-          body: |
-            ## CarEdit v1.0 — gra 3D o warsztacie samochodowym
-
-            💻 **Na komputer (Windows):** pobierz `CarEdit.exe` poniżej i uruchom. Nic więcej nie trzeba instalować.
-
-            Zaczynasz w pustym garażu z autem Volt S. Samouczek poprowadzi cię do sklepu po stół warsztatowy i narzędzia, potem wybierasz zadania: pług śnieżny, neony LED albo opony terenowe + lift. Montaż prawdziwymi narzędziami (lewarek, klucze, wiertarka, młotek...), praca zarobkowa, poziomy i kasa.
-
-            Sterowanie: WASD — jazda, E — sklep/garaż/montaż, J — dostawa paczki, R — powrót do garażu, Esc — wyjście.
-
-            © ToNieBanan
-          files: dist/CarEdit.exe
+          draft: false
+          prerelease: false
+          make_latest: true
+          overwrite_files: true
           fail_on_unmatched_files: true
+          files: build/CarEdit.exe
+          body: |
+            ## CarEdit v1.0 🚗
+
+            Gra warsztatowa / tuningowa — buduj garaż, naprawiaj i przerabiaj auta, sprzedawaj je sąsiadom i rozwijaj warsztat.
+
+            ### Jak zagrać
+            1. Pobierz **CarEdit.exe** poniżej (jeden plik, nic więcej nie trzeba).
+            2. Uruchom go na Windows 64-bit.
+            3. Jeśli Windows SmartScreen pokaże ostrzeżenie (gra nie ma podpisu cyfrowego), kliknij **Więcej informacji → Uruchom mimo to**.
+
+            Zbudowano automatycznie w GitHub Actions (Godot 4.7.2, eksport Windows x86_64, dane gry wbudowane w exe).
+            Commit: ${{ github.sha }}
