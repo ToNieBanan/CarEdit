@@ -298,3 +298,62 @@ class TestSellCarToNeighbour(unittest.TestCase):
         self.assertEqual(s2.sold_to_neighbours, [0])
         self.assertEqual(s2.cars_sold, 1)
         self.assertEqual(s2.current_car, "volt")
+
+
+class TestNeighbourVisitAndCardPayment(unittest.TestCase):
+    def test_knock_door_neighbour_comes_out_then_menu(self):
+        from game_logic import NeighbourVisit
+        visit = NeighbourVisit(1)  # Pani Zosia
+        self.assertFalse(visit.menu_ready)
+        self.assertTrue(visit.knock())
+        self.assertEqual(visit.line, "Puk, puk!")
+        self.assertTrue(visit.busy)
+        stages = []
+        for _ in range(300):
+            changed = visit.update(0.1)
+            if changed:
+                stages.append(changed)
+            if visit.menu_ready:
+                break
+        self.assertEqual(stages, ["door_opening", "coming_out", "talking"])
+        self.assertIn("Pani Zosia", visit.line)
+        self.assertTrue(visit.neighbour_out)
+
+    def test_inspection_bubble_lines_and_go_home(self):
+        from game_logic import NeighbourVisit
+        visit = NeighbourVisit(0)
+        visit.knock()
+        for _ in range(300):
+            visit.update(0.1)
+            if visit.menu_ready:
+                break
+        visit.start_inspection(["Oglądam auto...", "Nie kupię, auto jest brudne!"])
+        self.assertEqual(visit.line, "Oglądam auto...")
+        lines = [visit.line]
+        for _ in range(300):
+            if visit.update(0.1) == "inspection_line":
+                lines.append(visit.line)
+            if visit.stage == "talking":
+                break
+        self.assertEqual(lines[-1], "Nie kupię, auto jest brudne!")
+        visit.go_home("Do zobaczenia!")
+        for _ in range(300):
+            visit.update(0.1)
+            if visit.stage == "idle":
+                break
+        self.assertEqual(visit.stage, "idle")
+        self.assertEqual(visit.line, "")
+
+    def test_car_wash_machine_card_and_cash(self):
+        s = GameState()
+        s.car_dirty = True
+        ok, msg = s.car_wash(payment="karta")
+        self.assertTrue(ok)
+        self.assertIn("Płatność kartą zaakceptowana", msg)
+        self.assertFalse(s.car_dirty)
+        s.car_dirty = True
+        ok, msg = s.car_wash(premium=True, payment="gotowka")
+        self.assertTrue(ok)
+        self.assertIn("Zapłacono gotówką", msg)
+        ok, msg = s.car_wash(payment="czek")
+        self.assertFalse(ok)
