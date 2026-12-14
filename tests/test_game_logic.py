@@ -357,3 +357,100 @@ class TestNeighbourVisitAndCardPayment(unittest.TestCase):
         self.assertIn("Zapłacono gotówką", msg)
         ok, msg = s.car_wash(payment="czek")
         self.assertFalse(ok)
+
+
+class TestCameraFpp(unittest.TestCase):
+    def test_fpp_is_default_and_v_f5_toggles(self):
+        from game_logic import DEFAULT_VIEW, VIEW_FPP, VIEW_THIRD, toggle_view
+        self.assertEqual(DEFAULT_VIEW, VIEW_FPP)
+        self.assertEqual(toggle_view(VIEW_FPP), VIEW_THIRD)
+        self.assertEqual(toggle_view(VIEW_THIRD), VIEW_FPP)
+
+    def test_look_limits(self):
+        from game_logic import (DRIVER_YAW_LIMIT, LOOK_PITCH_LIMIT,
+                                clamp_driver_yaw, clamp_look_pitch)
+        self.assertEqual(clamp_look_pitch(999), LOOK_PITCH_LIMIT)
+        self.assertEqual(clamp_look_pitch(-999), -LOOK_PITCH_LIMIT)
+        self.assertEqual(clamp_look_pitch(10), 10)
+        self.assertEqual(clamp_driver_yaw(999), DRIVER_YAW_LIMIT)
+        self.assertEqual(clamp_driver_yaw(-999), -DRIVER_YAW_LIMIT)
+
+    def test_mouse_locked_only_in_fpp_gameplay(self):
+        from game_logic import VIEW_FPP, VIEW_THIRD, should_lock_mouse
+        self.assertTrue(should_lock_mouse(VIEW_FPP, menu_open=False))
+        self.assertFalse(should_lock_mouse(VIEW_FPP, menu_open=True))
+        self.assertFalse(should_lock_mouse(VIEW_FPP, menu_open=False,
+                                           released=True))   # Esc
+        self.assertFalse(should_lock_mouse(VIEW_THIRD, menu_open=False))
+        self.assertFalse(should_lock_mouse(VIEW_FPP, menu_open=False,
+                                           screenshot=True))
+
+
+class TestNeighbourDialog(unittest.TestCase):
+    def test_work_answer_yes_and_no_with_seed(self):
+        import random
+        from game_logic import ask_neighbour_work
+        self.assertTrue(ask_neighbour_work(random.Random(1)))    # TAK
+        self.assertFalse(ask_neighbour_work(random.Random(0)))   # NIE
+
+    def test_donation_is_mega_rare_with_seed(self):
+        import random
+        from game_logic import (DONATION_CHANCE, DONATION_MAX, DONATION_MIN,
+                                ask_donation)
+        self.assertEqual(DONATION_CHANCE, 0.05)
+        self.assertEqual(ask_donation(random.Random(0)), 0)      # zwykle nie
+        gift = ask_donation(random.Random(31))                   # rzadki traf
+        self.assertTrue(DONATION_MIN <= gift <= DONATION_MAX)
+        gifts = [ask_donation(random.Random(i)) for i in range(1000)]
+        self.assertLess(sum(1 for g in gifts if g), 120)         # ok. 5%
+
+
+class TestBankLoan(unittest.TestCase):
+    def test_offer_terms(self):
+        from game_logic import loan_offer
+        self.assertEqual(loan_offer(1000),
+                         {"amount": 1000, "total": 1100, "cost": 100,
+                          "installment": 158, "term_days": 7})
+        self.assertEqual(loan_offer(5000)["total"], 5500)
+
+    def test_limit_by_level_and_one_loan_only(self):
+        from game_logic import loan_limit
+        s = GameState()
+        self.assertEqual(loan_limit(1), 1000)
+        self.assertEqual(loan_limit(3), 3000)
+        self.assertEqual(loan_limit(9), 5000)
+        ok, msg = s.take_loan(3000)          # poziom 1: brak zdolności
+        self.assertFalse(ok)
+        self.assertIn("zdolności", msg)
+        ok, _ = s.take_loan(1000)
+        self.assertTrue(ok)
+        self.assertEqual(s.money, 2000)
+        self.assertEqual(s.loan_remaining, 1100)
+        self.assertEqual(s.loan_days_left, 7)
+        ok, msg = s.take_loan(1000)          # druga pożyczka zablokowana
+        self.assertFalse(ok)
+        self.assertIn("drugiej", msg)
+
+    def test_repay_installment_and_all(self):
+        s = GameState()
+        s.take_loan(1000)
+        ok, _ = s.repay_loan(s.loan_installment)
+        self.assertTrue(ok)
+        self.assertEqual(s.loan_remaining, 1100 - 158)
+        ok, msg = s.repay_loan()
+        self.assertTrue(ok)
+        self.assertFalse(s.has_loan)
+        self.assertIn("spłacona w całości", msg)
+
+    def test_late_penalty_and_bank_seizes_cash(self):
+        from game_logic import GAME_DAY_SECONDS
+        s = GameState()
+        s.take_loan(1000)
+        msgs = s.loan_due(GAME_DAY_SECONDS)  # minął dzień gry: rata
+        self.assertTrue(any("rata" in m for m in msgs))
+        self.assertEqual(s.loan_days_left, 6)
+        money_before = s.money
+        msgs = s.loan_due(8 * GAME_DAY_SECONDS)   # po terminie
+        self.assertTrue(any("po terminie" in m for m in msgs))
+        self.assertGreaterEqual(s.loan_overdue_days, 1)
+        self.assertLess(s.money, money_before)    # bank zabrał część kasy
