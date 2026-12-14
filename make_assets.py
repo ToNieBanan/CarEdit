@@ -141,5 +141,6 @@ if __name__ == "__main__":
     sign("sign_garage.png", "GARAŻ CarEdit", (24, 34, 56), (255, 193, 7))
     sign("sign_police.png", "POLICJA", (18, 52, 140))
     sign("sign_neighbour.png", "SĄSIAD - praca", (120, 70, 160))
+    sign("sign_wash.png", "MYJNIA", (10, 110, 170))
     icon()
     print("assets:", sorted(p.name for p in ASSETS.iterdir()))

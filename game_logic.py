@@ -7,33 +7,44 @@ from pathlib import Path
 
 # ---------------------------------------------------------------- narzędzia
 TOOLS = {
-    "srubokret":   {"name": "Śrubokręt",            "price": 40,  "basic": True},
-    "klucze":      {"name": "Klucze nasadowe/oczkowe", "price": 80, "basic": True},
-    "lewarek":     {"name": "Lewarek (podnośnik)",  "price": 120, "basic": True},
-    "klucz_do_kol": {"name": "Klucz do kół",        "price": 60,  "basic": True},
-    "wiertarka":   {"name": "Wiertarka",            "price": 200, "basic": False},
-    "mlotek":      {"name": "Młotek",               "price": 50,  "basic": False},
-    "szczypce":    {"name": "Szczypce",             "price": 60,  "basic": False},
-    "tasma":       {"name": "Taśma miernicza",      "price": 30,  "basic": False},
-    "poziomica":   {"name": "Poziomica",            "price": 70,  "basic": False},
-    "kable":       {"name": "Zestaw kabli i złączek", "price": 90, "basic": False},
-    "tester":      {"name": "Tester / sprawdzenie", "price": 90,  "basic": False},
-    "lopata_snieg": {"name": "Łopata do odśnieżania", "price": 90, "basic": False},
-    "szpadel":     {"name": "Szpadel (do błota)",    "price": 100, "basic": False},
-    "mycie":       {"name": "Zestaw do mycia auta",   "price": 60, "basic": False},
+    "srubokret":   {"name": "Śrubokręt",            "price": 30,  "basic": True},
+    "klucze":      {"name": "Klucze nasadowe/oczkowe", "price": 150, "basic": True},
+    "lewarek":     {"name": "Lewarek (podnośnik)",  "price": 180, "basic": True},
+    "klucz_do_kol": {"name": "Klucz do kół",        "price": 80,  "basic": True},
+    "wiertarka":   {"name": "Wiertarka",            "price": 250, "basic": False},
+    "mlotek":      {"name": "Młotek",               "price": 40,  "basic": False},
+    "szczypce":    {"name": "Szczypce",             "price": 50,  "basic": False},
+    "tasma":       {"name": "Taśma miernicza",      "price": 25,  "basic": False},
+    "poziomica":   {"name": "Poziomica",            "price": 60,  "basic": False},
+    "kable":       {"name": "Zestaw kabli i złączek", "price": 70, "basic": False},
+    "tester":      {"name": "Tester / sprawdzenie", "price": 120,  "basic": False},
+    "lopata_snieg": {"name": "Łopata do odśnieżania", "price": 60, "basic": False},
+    "szpadel":     {"name": "Szpadel (do błota)",    "price": 70, "basic": False},
+    "mycie":       {"name": "Zestaw do mycia auta",   "price": 40, "basic": False},
 }
 # narzędzia terenowe/pomocnicze — nie pokazujemy ich na pasku montażu w garażu
 NON_INSTALL_TOOLS = {"lopata_snieg", "szpadel", "mycie"}
 BASIC_TOOLS = [k for k, v in TOOLS.items() if v["basic"]]
-BASIC_SET_PRICE = sum(TOOLS[k]["price"] for k in BASIC_TOOLS)  # 300
+BASIC_SET_PRICE = sum(TOOLS[k]["price"] for k in BASIC_TOOLS)  # 440
 WORKBENCH_PRICE = 250
-WORKBENCH_PRO_PRICE = 600
-START_MONEY = 1500  # starcza na stół, podstawowe narzędzia i pierwsze zadanie
+WORKBENCH_PRO_PRICE = 900
+START_MONEY = 1000  # starcza na stół (250), podstawowe narzędzia (440) i łopatę (60)
 
 # ---------------------------------------------------------------- śnieg/błoto, policja
 SPEED_LIMIT_KMH = 50
-FINE_AMOUNT = 200          # mandat za przekroczenie prędkości przy policji
-ROADSIDE_HELP_PRICE = 150  # pomoc drogowa, gdy zakopiesz się bez łopaty
+FINE_AMOUNT = 200          # mandat bazowy (widełki jak w Polsce: patrz fine_amount)
+
+
+def fine_amount(speed_kmh: float) -> int:
+    """Mandat jak w prawdziwym życiu: im większe przekroczenie, tym drożej.
+    Do 20 km/h ponad limit = 200 zł, do 30 = 400 zł, więcej = 800 zł."""
+    over = speed_kmh - SPEED_LIMIT_KMH
+    if over <= 20:
+        return 200
+    if over <= 30:
+        return 400
+    return 800
+ROADSIDE_HELP_PRICE = 250  # pomoc drogowa, gdy zakopiesz się bez łopaty
 DIG_CLICKS = 4             # ile razy trzeba kopać łopatą, żeby wyjechać
 HAZARDS = {
     "snieg": {"name": "głęboki śnieg", "tool": "lopata_snieg"},
@@ -42,35 +53,79 @@ HAZARDS = {
 
 # ---------------------------------------------------------------- ulepszenia i auta
 UPGRADES = {
-    "silnik": {"name": "Mocniejszy silnik", "price": 800,
+    "silnik": {"name": "Mocniejszy silnik", "price": 1800,
                "desc": "auto jedzie szybciej i lepiej przyspiesza"},
-    "opony":  {"name": "Lepsze opony (zimowe/terenowe)", "price": 600,
+    "opony":  {"name": "Lepsze opony (zimowe/terenowe)", "price": 1200,
                "desc": "auto rzadziej zakopuje się w śniegu i błocie"},
 }
 CARS = {
     "volt":   {"name": "Volt S", "price": 0, "max_speed": 27, "accel": 16,
                "grip": 1.0, "desc": "elektryczny sedan, twoje pierwsze auto"},
-    "pickup": {"name": "Volt Pickup 4x4", "price": 2500, "max_speed": 25, "accel": 15,
+    "pickup": {"name": "Volt Pickup 4x4", "price": 9000, "max_speed": 25, "accel": 15,
                "grip": 2.2, "desc": "terenówka — prawie nie zakopuje się w śniegu/błocie"},
-    "gt":     {"name": "Volt GT Sport", "price": 4000, "max_speed": 34, "accel": 21,
+    "gt":     {"name": "Volt GT Sport", "price": 14000, "max_speed": 34, "accel": 21,
                "grip": 0.9, "desc": "sportowe auto — bardzo szybkie (uważaj na policję!)"},
 }
 
 # ---------------------------------------------------------------- sąsiedzi: dorabianie
 NEIGHBOUR_JOBS = {
-    "snieg_podjazd": {"name": "Odśnież podjazd sąsiada", "pay": 160, "xp": 20,
+    "snieg_podjazd": {"name": "Odśnież podjazd sąsiada", "pay": 200, "xp": 20,
                       "tools": ["lopata_snieg"], "clicks": 4,
                       "desc": "Łopatą do odśnieżania odkop podjazd (E x4 przy domu)."},
     "zakupy": {"name": "Przewieź sąsiadowi zakupy", "pay": 180, "xp": 20,
                "tools": [], "clicks": 0,
                "desc": "Jedź do sklepu po zakupy i wróć z nimi do sąsiada."},
-    "mycie": {"name": "Umyj auto sąsiada", "pay": 140, "xp": 15,
+    "mycie": {"name": "Umyj auto sąsiada", "pay": 120, "xp": 15,
               "tools": ["mycie"], "clicks": 4,
               "desc": "Zestawem do mycia umyj auto sąsiada (E x4 przy domu)."},
-    "kolo": {"name": "Wymień koło w aucie sąsiada", "pay": 260, "xp": 30,
+    "kolo": {"name": "Wymień koło w aucie sąsiada", "pay": 300, "xp": 30,
              "tools": ["lewarek", "klucz_do_kol"], "clicks": 3,
              "desc": "Lewarek + klucz do kół: podnieś auto, odkręć i dokręć koło (E x3)."},
 }
+
+# ---------------------------------------------------------------- sprzedaż auta sąsiadowi
+# Kolory lakieru (rgb do grafiki 3D). Auto startowe jest czerwone,
+# pickup niebieski, GT żółte — ale każde auto można przemalować w sklepie.
+CAR_COLORS = {
+    "czerwony":     {"name": "czerwony",     "rgb": (196, 24, 36)},
+    "niebieski":    {"name": "niebieski",    "rgb": (36, 70, 190)},
+    "zolty":        {"name": "żółty",        "rgb": (245, 180, 20)},
+    "zielony":      {"name": "zielony",      "rgb": (34, 150, 70)},
+    "czarny":       {"name": "czarny",       "rgb": (26, 26, 32)},
+    "bialy":        {"name": "biały",        "rgb": (238, 240, 244)},
+    "pomaranczowy": {"name": "pomarańczowy", "rgb": (245, 120, 20)},
+    "fioletowy":    {"name": "fioletowy",    "rgb": (130, 60, 200)},
+}
+DEFAULT_CAR_COLOR = {"volt": "czerwony", "pickup": "niebieski", "gt": "zolty"}
+REPAINT_PRICE = 1800        # lakierowanie auta w sklepie (z myciem)
+CAR_WASH_PRICE = 40
+CAR_WASH_PREMIUM_PRICE = 60  # program premium z woskiem — auto dłużej czyste        # myjnia samochodowa na mapie
+CAR_BASE_VALUE = {"volt": 5000, "pickup": 10500, "gt": 16500}  # cena sprzedaży bazowa
+UPGRADE_VALUE = {"silnik": 1400, "opony": 900}   # ile ulepszenie dokłada do ceny
+CLEAN_BONUS = 300          # czyste auto jest warte więcej
+COLOR_MATCH_BONUS = 2200  # kolor sąsiada — lakierowanie (1800) się opłaca    # kolor taki, jak lubi sąsiad
+
+# Czego sąsiad może wymagać od auta (feature -> opis po polsku)
+CAR_FEATURES = {
+    "neony": "neony LED",
+    "plug": "pług śnieżny",
+    "opony_terenowe": "opony terenowe",
+    "silnik": "mocniejszy silnik",
+}
+
+# Każdy sąsiad ma stałe preferencje i budżet. Sąsiad NIE zawsze kupuje:
+# ogląda auto i jak coś mu się nie podoba, mówi dokładnie co — gracz może
+# to zmienić (umyć, przemalować, dokupić ulepszenie) i pokazać auto jeszcze raz.
+NEIGHBOUR_PREFS = [
+    {"name": "Pan Marek", "budget": 10000, "color": "niebieski", "clean": True,
+     "feature": "opony_terenowe", "no_debt": False, "min_car_level": 1},
+    {"name": "Pani Zosia", "budget": 8500, "color": "zolty", "clean": True,
+     "feature": "neony", "no_debt": False, "min_car_level": 1},
+    {"name": "Pan Tomek", "budget": 19000, "color": "czarny", "clean": True,
+     "feature": "silnik", "no_debt": True, "min_car_level": 1},
+    {"name": "Pani Ania", "budget": 10000, "color": "czerwony", "clean": True,
+     "feature": "plug", "no_debt": False, "min_car_level": 2},
+]
 
 # ---------------------------------------------------------------- zadania
 # steps: (narzędzie, opis czynności jak w prawdziwym warsztacie)
@@ -78,8 +133,8 @@ TASKS = {
     "plug": {
         "name": "Zamień Volt S w pług śnieżny",
         "part": "Pług śnieżny",
-        "part_price": 400,
-        "reward": 950,
+        "part_price": 600,
+        "reward": 1600,
         "xp": 60,
         "work_name": "Odśnież oznaczoną drogę",
         "checkpoints": 5,
@@ -97,7 +152,7 @@ TASKS = {
         "name": "Zamontuj neony i światła LED",
         "part": "Zestaw neonów LED",
         "part_price": 300,
-        "reward": 750,
+        "reward": 1050,
         "xp": 60,
         "work_name": "Nocna dostawa — przejedź trasę ze światłami",
         "checkpoints": 5,
@@ -113,8 +168,8 @@ TASKS = {
     "teren": {
         "name": "Opony terenowe + lift zawieszenia",
         "part": "Opony terenowe i zestaw liftu",
-        "part_price": 500,
-        "reward": 1150,
+        "part_price": 800,
+        "reward": 1900,
         "xp": 70,
         "work_name": "Przewieź paczki po wyboistej trasie",
         "checkpoints": 5,
@@ -165,6 +220,12 @@ class GameState:
     stuck_kind: str | None = None   # "snieg" | "bloto" | None
     dig_progress: int = 0
     neighbour_jobs_done: int = 0
+    car_color: str = "czerwony"     # aktualny lakier auta
+    car_colors: dict = field(default_factory=dict)  # lakier każdego posiadanego auta
+    car_dirty: bool = False         # auto brudne (np. po zakopaniu w błocie/śniegu)
+    sold_to_neighbours: list = field(default_factory=list)  # indeksy sąsiadów, którzy już kupili
+    cars_sold: int = 0
+    dirt_resistance: int = 0        # wosk z myjni premium: auto dłużej czyste
 
     # ---------------------------------------------------------- pomocnicze
     def missing_tools_for_task(self, task_id: str) -> list:
@@ -416,7 +477,10 @@ class GameState:
         if car_id not in self.owned_cars:
             return False, "Nie masz tego auta — kup je w sklepie."
         self.current_car = car_id
-        return True, f"Jedziesz teraz autem: {CARS[car_id]['name']}."
+        self.car_color = self.car_colors.get(
+            car_id, DEFAULT_CAR_COLOR.get(car_id, "czerwony"))
+        return True, (f"Jedziesz teraz autem: {CARS[car_id]['name']} "
+                      f"(kolor: {CAR_COLORS[self.car_color]['name']}).")
 
     def cycle_car(self) -> tuple[bool, str]:
         if len(self.owned_cars) < 2:
@@ -437,6 +501,7 @@ class GameState:
             return False, "Już jesteś zakopany!"
         self.stuck_kind = kind
         self.dig_progress = 0
+        self.make_car_dirty()   # po śniegu/błocie auto jest brudne (chyba że wosk)
         tool = HAZARDS[kind]["tool"]
         if tool in self.tools:
             hint = f"Masz {TOOLS[tool]['name']} — naciskaj E przy aucie, żeby się odkopać."
@@ -489,14 +554,15 @@ class GameState:
             return False, ""
         if not police_near:
             return False, ""
-        paid = min(self.money, FINE_AMOUNT)
+        amount = fine_amount(speed_kmh)
+        paid = min(self.money, amount)
         self.money -= paid
-        rest = FINE_AMOUNT - paid
+        rest = amount - paid
         if rest:
             self.fine_debt += rest
         self.tickets += 1
         msg = (f"POLICJA! Jechałeś {int(speed_kmh)} km/h, a limit to {SPEED_LIMIT_KMH} km/h. "
-               f"Mandat {FINE_AMOUNT} zł (zapłacono {paid} zł).")
+               f"Mandat {amount} zł (zapłacono {paid} zł).")
         if rest:
             msg += f" Do zapłaty w sklepie zostało {rest} zł długu."
         return True, msg
@@ -529,6 +595,230 @@ class GameState:
         self.neighbour_jobs_done += 1
         leveled = self.add_xp(job["xp"])
         msg = f"Praca u sąsiada zrobiona: {job['name']}. +{job['pay']} zł i {job['xp']} XP."
+        if leveled:
+            msg += f" Awans na poziom {self.level}!"
+        return True, msg
+
+    # ---------------------------------------------------------- lakier, mycie, myjnia
+    def repaint(self, color_id: str) -> tuple[bool, str]:
+        """Lakierowanie auta w sklepie: wybór koloru za kasę (z myciem)."""
+        if color_id not in CAR_COLORS:
+            return False, "Nie ma takiego koloru lakieru."
+        if color_id == self.car_color:
+            return False, f"Auto już jest w kolorze: {CAR_COLORS[color_id]['name']}."
+        if self.money < REPAINT_PRICE:
+            return False, (f"Brakuje kasy na lakierowanie ({REPAINT_PRICE} zł). "
+                           "Dorób u sąsiadów albo na zadaniach.")
+        self.money -= REPAINT_PRICE
+        self.car_color = color_id
+        self.car_colors[self.current_car] = color_id
+        self.car_dirty = False   # lakiernia oddaje auto czyste
+        return True, (f"Auto przemalowane na kolor: {CAR_COLORS[color_id]['name']} "
+                      f"i umyte. (-{REPAINT_PRICE} zł)")
+
+    def wash_car(self) -> tuple[bool, str]:
+        """Mycie własnego auta zestawem do mycia (tańsza opcja niż myjnia)."""
+        if not self.car_dirty:
+            return False, "Auto już jest czyste."
+        if "mycie" not in self.tools:
+            return False, (f"Nie masz zestawu do mycia ({TOOLS['mycie']['price']} zł "
+                           "w sklepie). Albo jedź na MYJNIĘ (E przy myjni).")
+        self.car_dirty = False
+        return True, "Auto umyte zestawem do mycia — czyste i błyszczące!"
+
+    def car_wash(self, premium: bool = False) -> tuple[bool, str]:
+        """Myjnia samochodowa na mapie: program podstawowy 40 zł,
+        premium z woskiem 60 zł (auto dłużej zostaje czyste)."""
+        price = CAR_WASH_PREMIUM_PRICE if premium else CAR_WASH_PRICE
+        if not self.car_dirty and not premium:
+            return False, "Auto już jest czyste — myjnia niepotrzebna."
+        if self.money < price:
+            return False, (f"Brakuje kasy na myjnię ({price} zł). "
+                           "Zestawem do mycia umyjesz auto za darmo.")
+        self.money -= price
+        self.car_dirty = False
+        if premium:
+            self.dirt_resistance = 2
+            return True, (f"Myjnia premium: piana, szczotki, spłukiwanie i wosk! "
+                          f"Auto czyste i dłużej takie zostanie. (-{price} zł)")
+        self.dirt_resistance = 0
+        return True, (f"Myjnia: piana, szczotki, spłukiwanie... Auto czyste! "
+                      f"(-{price} zł)")
+
+    def make_car_dirty(self) -> None:
+        """Auto brudnieje od śniegu/błota i z czasem jazdy.
+        Wosk z myjni premium chroni je przez jakiś czas."""
+        if self.dirt_resistance > 0:
+            self.dirt_resistance -= 1
+            return
+        self.car_dirty = True
+
+    # ---------------------------------------------------------- sprzedaż auta sąsiadowi
+    def neighbour_preferences(self, neighbour_id: int) -> dict:
+        """Stałe preferencje sąsiada (te same przy każdej wizycie)."""
+        if not 0 <= neighbour_id < len(NEIGHBOUR_PREFS):
+            return {}
+        return dict(NEIGHBOUR_PREFS[neighbour_id])
+
+    def neighbour_preferences_text(self, neighbour_id: int) -> str:
+        pref = self.neighbour_preferences(neighbour_id)
+        if not pref:
+            return ""
+        parts = [f"lubi kolor {CAR_COLORS[pref['color']]['name']}",
+                 "czyste auto",
+                 f"chce: {CAR_FEATURES[pref['feature']]}",
+                 f"budżet {pref['budget']} zł"]
+        if pref["no_debt"]:
+            parts.append("bez długu/mandatów")
+        if pref["min_car_level"] > 1:
+            parts.append(f"poziom auta min. {pref['min_car_level']}")
+        return f"{pref['name']}: " + ", ".join(parts) + "."
+
+    def car_has_feature(self, feature: str) -> bool:
+        if feature == "neony":
+            return self.installed_part == "neon"
+        if feature == "plug":
+            return self.installed_part == "plug"
+        if feature == "opony_terenowe":
+            return "opony" in self.upgrades or self.installed_part == "teren"
+        if feature == "silnik":
+            return "silnik" in self.upgrades
+        return False
+
+    def car_level(self) -> int:
+        """Poziom auta: lepszy model + ulepszenia + zamontowana część."""
+        base = {"volt": 1, "pickup": 2, "gt": 3}.get(self.current_car, 1)
+        return base + len(self.upgrades) + (1 if self.installed_part else 0)
+
+    def car_value(self, neighbour_id: int | None = None) -> int:
+        """Cena auta: baza modelu + ulepszenia + część + czyste + kolor sąsiada."""
+        price = CAR_BASE_VALUE.get(self.current_car, 1800)
+        price += sum(UPGRADE_VALUE.get(u, 0) for u in self.upgrades)
+        if self.installed_part:
+            price += TASKS[self.installed_part]["part_price"]
+        if not self.car_dirty:
+            price += CLEAN_BONUS
+        if neighbour_id is not None:
+            pref = self.neighbour_preferences(neighbour_id)
+            if pref and self.car_color == pref["color"]:
+                price += COLOR_MATCH_BONUS
+        return price
+
+    def inspect_car(self, neighbour_id: int) -> dict:
+        """Sąsiad ogląda auto krok po kroku. Zwraca dict: will_buy, price,
+        reasons (co mu się nie podoba), likes, messages (komunikaty PL)."""
+        pref = self.neighbour_preferences(neighbour_id)
+        car_name = CARS[self.current_car]["name"]
+        price = self.car_value(neighbour_id)
+        result = {"will_buy": False, "price": price, "reasons": [], "likes": [],
+                  "messages": [], "neighbour": pref.get("name", "Sąsiad")}
+        if not pref:
+            result["reasons"].append("Nie ma takiego sąsiada.")
+            return result
+        msgs = result["messages"]
+        msgs.append(f"{pref['name']} ogląda twoje auto ({car_name})...")
+        if neighbour_id in self.sold_to_neighbours:
+            result["reasons"].append(
+                f"{pref['name']} już kupił od ciebie auto i nie potrzebuje drugiego.")
+            msgs.append(result["reasons"][-1])
+            return result
+        if self.current_task:
+            result["reasons"].append(
+                "Nie kupię auta w trakcie zadania — dokończ najpierw zadanie.")
+            msgs.append(result["reasons"][-1])
+            return result
+        # kolor
+        if self.car_color == pref["color"]:
+            result["likes"].append(
+                f"Kolor {CAR_COLORS[self.car_color]['name']} — taki właśnie lubię!")
+        else:
+            result["reasons"].append(
+                f"Nie lubię tego koloru ({CAR_COLORS[self.car_color]['name']}), "
+                f"wolę {CAR_COLORS[pref['color']]['name']}. Przemaluj auto w sklepie "
+                f"({REPAINT_PRICE} zł) i pokaż mi jeszcze raz.")
+        msgs.append(f"Kolor: {CAR_COLORS[self.car_color]['name']} "
+                    f"(sąsiad lubi: {CAR_COLORS[pref['color']]['name']}).")
+        # czystość
+        if self.car_dirty:
+            result["reasons"].append(
+                "Nie kupię, auto jest brudne! Umyj je na myjni albo zestawem "
+                "do mycia i wróć.")
+        else:
+            result["likes"].append("Auto czyste, błyszczy — super!")
+        msgs.append("Auto jest " + ("brudne." if self.car_dirty else "czyste."))
+        # wymagana część / ulepszenie
+        if self.car_has_feature(pref["feature"]):
+            result["likes"].append(f"Ma to, czego chcę: {CAR_FEATURES[pref['feature']]}!")
+        else:
+            extra = {"silnik": "Za słaby silnik! ", "neony": "Brakuje neonów! ",
+                     "plug": "Brakuje pługa śnieżnego! ",
+                     "opony_terenowe": "Brakuje opon terenowych! "}[pref["feature"]]
+            result["reasons"].append(
+                extra + f"Chcę auto z: {CAR_FEATURES[pref['feature']]}. "
+                "Zamontuj/kup to i pokaż mi auto jeszcze raz.")
+        # dług / mandaty
+        if pref["no_debt"] and self.fine_debt > 0:
+            result["reasons"].append(
+                f"Masz dług/mandaty ({self.fine_debt} zł) — nie kupię. "
+                "Zapłać dług w sklepie i wróć.")
+        # poziom auta
+        if self.car_level() < pref["min_car_level"]:
+            result["reasons"].append(
+                f"Auto za słabe (poziom {self.car_level()}), chcę poziom "
+                f"min. {pref['min_car_level']}. Dokup ulepszenie albo część.")
+        # budżet
+        if price > pref["budget"]:
+            result["reasons"].append(
+                f"Za drogie dla mnie: {price} zł, a mój budżet to {pref['budget']} zł. "
+                "Pokaż tańsze auto.")
+        msgs.append(f"Cena auta: {price} zł (budżet sąsiada: {pref['budget']} zł).")
+        result["will_buy"] = not result["reasons"]
+        if result["will_buy"]:
+            msgs.append(f"{pref['name']}: Podoba mi się! Kupuję za {price} zł!")
+        else:
+            msgs.append(f"{pref['name']}: Nie kupuję. " + " ".join(result["reasons"]))
+        return result
+
+    def sell_car_to_neighbour(self, neighbour_id: int) -> tuple[bool, str]:
+        """Sprzedaż auta sąsiadowi — tylko gdy oględziny wypadną dobrze.
+        Po sprzedaży gracz nigdy nie zostaje bez auta: jeśli nie ma innego,
+        dostaje podstawowe auto zastępcze Volt S."""
+        pref = self.neighbour_preferences(neighbour_id)
+        if not pref:
+            return False, "Nie ma takiego sąsiada."
+        info = self.inspect_car(neighbour_id)
+        if not info["will_buy"]:
+            return False, (f"{pref['name']} nie kupuje auta. "
+                           + " ".join(info["reasons"]))
+        price = info["price"]
+        sold_name = CARS[self.current_car]["name"]
+        self.money += price
+        self.cars_sold += 1
+        self.sold_to_neighbours.append(neighbour_id)
+        leveled = self.add_xp(40)
+        # sprzedane auto odjeżdża razem z ulepszeniami i zamontowaną częścią
+        if self.current_car in self.owned_cars:
+            self.owned_cars.remove(self.current_car)
+        self.car_colors.pop(self.current_car, None)
+        self.upgrades = []
+        self.installed_part = None
+        self.phase = "choose" if self.workbench_placed else "tutorial"
+        if self.owned_cars:
+            self.current_car = self.owned_cars[0]
+            self.car_color = self.car_colors.get(
+                self.current_car, DEFAULT_CAR_COLOR.get(self.current_car, "czerwony"))
+            replacement = (f"Zostaje ci auto: {CARS[self.current_car]['name']} "
+                           f"(kolor {CAR_COLORS[self.car_color]['name']}).")
+        else:
+            self.owned_cars = ["volt"]
+            self.current_car = "volt"
+            self.car_color = "czerwony"
+            self.car_colors = {"volt": "czerwony"}
+            replacement = ("Nie zostajesz bez auta: dostajesz podstawowe auto "
+                           "zastępcze Volt S (czerwone). Lepsze kupisz w sklepie.")
+        self.car_dirty = False
+        msg = (f"Sprzedane! {pref['name']} kupił {sold_name} za {price} zł. "
+               f"{replacement}")
         if leveled:
             msg += f" Awans na poziom {self.level}!"
         return True, msg
@@ -593,6 +883,7 @@ def load_game(path: Path | None = None) -> GameState:
 def run_self_test() -> int:
     """Pełny przebieg: samouczek -> zadanie -> montaż narzędziami -> praca -> sprzedaż."""
     s = GameState()
+    assert START_MONEY == 1000
     assert s.money == START_MONEY and not s.tools and not s.workbench_placed
     # montaż zablokowany bez stołu/narzędzi
     ok, msg = s.can_install()
@@ -607,6 +898,8 @@ def run_self_test() -> int:
     # zadanie: pług wymaga wiertarki, poziomicy, szczypiec, testera
     ok, msg = s.choose_task("plug"); assert ok, msg
     assert s.tutorial_step == 5
+    while s.money < TASKS["plug"]["part_price"]:  # dorób na część, jak gracz
+        s.delivery_job()
     ok, _ = s.buy_part(); assert ok
     ok, msg = s.start_install()
     assert not ok and "Brakuje narzędzi" in msg, msg  # bez narzędzi montaż zablokowany
@@ -666,12 +959,13 @@ def run_self_test() -> int:
     ok, _ = s.speeding_fine(45, police_near=True); assert not ok      # przepisowo
     ok, _ = s.speeding_fine(90, police_near=False); assert not ok     # brak policji
     money_before = s.money
-    ok, msg = s.speeding_fine(90, police_near=True)
-    assert ok and "Mandat" in msg and s.money == money_before - FINE_AMOUNT, msg
+    assert fine_amount(65) == 200 and fine_amount(75) == 400 and fine_amount(95) == 800
+    ok, msg = s.speeding_fine(65, police_near=True)  # 15 km/h ponad limit = 200 zł
+    assert ok and "Mandat 200" in msg and s.money == money_before - 200, msg
     s.money = 50  # biedny kierowca: reszta mandatu to dług
-    ok, msg = s.speeding_fine(95, police_near=True); assert ok, msg
-    assert s.money == 0 and s.fine_debt == FINE_AMOUNT - 50, (s.money, s.fine_debt)
-    s.money = 500
+    ok, msg = s.speeding_fine(95, police_near=True); assert ok, msg  # mandat 800 zł
+    assert s.money == 0 and s.fine_debt == 800 - 50, (s.money, s.fine_debt)
+    s.money = 1000
     ok, msg = s.pay_debt(); assert ok and s.fine_debt == 0, msg
     # --- sąsiedzi: praca wymaga narzędzia, płaci kasę
     ok, msg = s.do_neighbour_job("mycie")  # brak zestawu do mycia
@@ -703,8 +997,34 @@ def run_self_test() -> int:
         s3 = load_game(p)
         assert s3.current_car == "pickup" and "opony" in s3.upgrades
         assert s3.tickets == s.tickets and s3.neighbour_jobs_done == s.neighbour_jobs_done
+    # --- sprzedaż auta sąsiadowi: odmowa z powodami -> poprawki -> kupno
+    s4 = GameState()
+    s4.money = 5000
+    s4.tutorial_step = 5
+    s4.workbench_placed = True
+    s4.phase = "choose"
+    s4.tools = ["mycie"]
+    s4.car_dirty = True
+    info = s4.inspect_car(1)  # Pani Zosia: żółty, czyste, neony
+    assert not info["will_buy"] and len(info["reasons"]) >= 3, info
+    ok, msg = s4.sell_car_to_neighbour(1)
+    assert not ok and "brudne" in msg and "żółty" in msg and "neon" in msg.lower(), msg
+    ok, msg = s4.car_wash(premium=True); assert ok and not s4.car_dirty, msg
+    assert s4.money == 5000 - CAR_WASH_PREMIUM_PRICE
+    s4.make_car_dirty(); assert not s4.car_dirty  # wosk chroni auto
+    ok, msg = s4.repaint("zolty"); assert ok, msg
+    s4.installed_part = "neon"
+    info = s4.inspect_car(1)
+    assert info["will_buy"] and info["price"] == 7800, info
+    ok, msg = s4.sell_car_to_neighbour(1); assert ok, msg
+    assert s4.money == 5000 - CAR_WASH_PREMIUM_PRICE - REPAINT_PRICE + 7800
+    assert s4.owned_cars == ["volt"] and s4.current_car == "volt"  # auto zastępcze
+    assert s4.sold_to_neighbours == [1] and s4.installed_part is None
+    ok, msg = s4.sell_car_to_neighbour(1)  # ten sam sąsiad drugi raz nie kupi
+    assert not ok and "już kupił" in msg, msg
     print("CarEdit self-test OK: samouczek, sklep, narzędzia, montaż, praca, "
-          "sprzedaż, śnieg/błoto i łopaty, policja i mandaty, sąsiedzi, "
+          "sprzedaż części i auta sąsiadowi, myjnia, lakierowanie, "
+          "śnieg/błoto i łopaty, policja i mandaty, sąsiedzi, "
           f"ulepszenia i auto, zapis. Kasa={s.money} zł, poziom={s.level}, "
           f"narzędzi={len(s.tools)}, mandatów={s.tickets}, "
           f"prac u sąsiadów={s.neighbour_jobs_done}")

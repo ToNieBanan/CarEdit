@@ -26,9 +26,11 @@ from ursina import (AmbientLight, Button, DirectionalLight, Entity, Mesh, Sky, T
                     Ursina, Vec3, application, camera, color, held_keys, invoke,
                     mouse, scene, time, window)
 
-from game_logic import (BASIC_TOOLS, CARS, HAZARDS, NEIGHBOUR_JOBS,
-                        NON_INSTALL_TOOLS, SPEED_LIMIT_KMH, TASKS, TOOLS,
-                        UPGRADES, WORKBENCH_PRICE, WORKBENCH_PRO_PRICE,
+from game_logic import (BASIC_TOOLS, CAR_COLORS, CAR_WASH_PREMIUM_PRICE,
+                        CAR_WASH_PRICE, CARS, HAZARDS, NEIGHBOUR_JOBS,
+                        NEIGHBOUR_PREFS, NON_INSTALL_TOOLS, REPAINT_PRICE,
+                        SPEED_LIMIT_KMH, TASKS, TOOLS, UPGRADES,
+                        WORKBENCH_PRICE, WORKBENCH_PRO_PRICE,
                         GameState, load_game, save_game)
 
 VERSION = "1.0"
@@ -88,6 +90,7 @@ AmbientLight(color=color.rgb32(95, 105, 125))
 
 GARAGE = Vec3(-50, 0, -16)
 SHOP = Vec3(55, 0, -10)
+CAR_WASH = Vec3(18, 0, -19)   # myjnia samochodowa
 CHECKPOINTS = [Vec3(-28, 0, 0), Vec3(-2, 0, 2), Vec3(24, 0, -2),
                Vec3(48, 0, 2), Vec3(68, 0, 0)]
 colliders = []  # (x, z, half_w, half_d)
@@ -219,6 +222,28 @@ def build_shop():
         box((sx - 8 + i * 1.6, 0.6, sz + 7.6), (1.4, 1.2, 1.4),
             col=random.choice([color.rgb32(160, 116, 70), color.rgb32(90, 110, 140)]))
 
+
+
+def build_car_wash():
+    """Myjnia samochodowa: budynek z szyldem MYJNIA, łukiem i szczotkami."""
+    wx, wz = CAR_WASH.x, CAR_WASH.z
+    box((wx, 0.05, wz + 3), (14, 0.1, 12), col=color.rgb32(90, 96, 104),
+        texture=asset("concrete.png"))
+    # hala myjni (ściany boczne + dach, wjazd od strony drogi)
+    box((wx - 5.5, 3, wz), (0.5, 6, 11), col=color.rgb32(30, 110, 170), collide=True)
+    box((wx + 5.5, 3, wz), (0.5, 6, 11), col=color.rgb32(30, 110, 170), collide=True)
+    box((wx, 3, wz - 5.5), (11.5, 6, 0.5), col=color.rgb32(24, 84, 134), collide=True)
+    box((wx, 6.3, wz), (12.5, 0.6, 12.5), col=color.rgb32(18, 60, 96))
+    plane((wx, 5.2, wz + 6.05), (11, 2.2), texture=asset("sign_wash.png"),
+          rotation=(0, 180, 0))
+    # łuk myjni i niebieskie szczotki walcowe
+    box((wx, 4.6, wz + 2), (8.5, 0.5, 0.5), col=color.rgb32(20, 150, 220))
+    for dx in (-3.4, 3.4):
+        Entity(model=CYLINDER, position=(wx + dx, 2.1, wz + 2),
+               scale=(1.1, 4.2, 1.1), color=color.rgb32(40, 170, 240))
+        Entity(model=CYLINDER, position=(wx + dx, 2.1, wz - 1.5),
+               scale=(1.1, 4.2, 1.1), color=color.rgb32(90, 200, 250))
+    plane((wx, 0.06, wz + 6.5), (9, 5), col=color.cyan, alpha=0.22)  # wjazd
 
 
 def build_hazards():
@@ -366,11 +391,15 @@ class Car:
             w.scale = 1.32 if self.offroad.enabled else 1.0
             w.y = 0.55 if self.offroad.enabled else 0.42
 
-    def set_model(self, car_id):
-        paints = {"volt": color.rgb32(196, 24, 36), "pickup": color.rgb32(36, 70, 130),
-                  "gt": color.rgb32(245, 180, 20)}
+    def set_model(self, car_id, color_id=None, dirty=False):
+        default = {"volt": "czerwony", "pickup": "niebieski", "gt": "zolty"}
+        rgb = CAR_COLORS.get(color_id or default.get(car_id, "czerwony"),
+                             CAR_COLORS["czerwony"])["rgb"]
+        if dirty:  # brudne auto: lakier przygaszony i błotnisty
+            rgb = tuple(int(c * 0.55 + b * 0.45) for c, b in zip(rgb, (96, 72, 46)))
+        paint = color.rgb32(*rgb)
         for e in self.paint_entities:
-            e.color = paints.get(car_id, paints["volt"])
+            e.color = paint
         self.pickup_bed.enabled = car_id == "pickup"
         self.gt_spoiler.enabled = car_id == "gt"
         self.body.scale_y = 1.12 if car_id == "pickup" else 0.92 if car_id == "gt" else 1.0
@@ -386,6 +415,7 @@ class Car:
 build_city()
 workbench = build_garage()
 build_shop()
+build_car_wash()
 build_hazards()
 build_neighbours()
 car = Car(Vec3(GARAGE.x, 0, GARAGE.z + 1))
@@ -448,8 +478,8 @@ def ui_text(txt, pos, scale=1.0, col=color.white, origin=(-0.5, 0.5), wrap=0):
 hud_money = ui_text("", (-0.86, 0.47), 1.25, color.yellow)
 hud_objective = ui_text("", (-0.86, 0.415), 0.95, color.white, wrap=62)
 hud_controls = ui_text(
-    "WASD: jazda • Spacja: hamulec • E: sklep/garaż/montaż/sąsiad/odkopanie • "
-    "J: dostawa (+150 zł) • H: pomoc drogowa • C: zmień auto (garaż) • R: garaż • Esc: wyjście",
+    "WASD: jazda • Spacja: hamulec • E: sklep/garaż/montaż/sąsiad/myjnia • "
+    "J: dostawa (+150 zł) • H: pomoc drogowa • C: auto (garaż) • R: garaż • Esc: wyjście",
     (-0.86, -0.47), 0.72, color.rgb32(230, 238, 248))
 hud_message = ui_text("", (-0.86, -0.34), 1.0, color.rgb32(255, 236, 160), wrap=70)
 hud_arrow = Text(text="", parent=camera.ui, position=(0, 0.34), scale=2.6,
@@ -470,6 +500,7 @@ dot_car, dot_shop, dot_garage, dot_target = (map_dot(color.red, 0.018),
                                              map_dot(color.yellow),
                                              map_dot(color.orange, 0.018))
 dot_police = map_dot(color.rgb32(60, 120, 255), 0.018)
+dot_wash = map_dot(color.cyan, 0.018)
 dot_neighbours = [map_dot(color.rgb32(200, 120, 255)) for _ in NEIGHBOURS]
 
 
@@ -504,13 +535,15 @@ def persist():
 
 def refresh_hud():
     debt = f"   DŁUG: {state.fine_debt} zł (zapłać w sklepie)" if state.fine_debt else ""
+    clean = "BRUDNE (myjnia!)" if state.car_dirty else "czyste"
     hud_money.text = (f"Kasa: {state.money} zł   Poziom {state.level} "
                       f"(XP {state.xp}/{state.level * 100})   "
-                      f"Auto: {CARS[state.current_car]['name']}{debt}")
+                      f"Auto: {CARS[state.current_car]['name']} "
+                      f"{CAR_COLORS[state.car_color]['name']}, {clean}{debt}")
     hud_objective.text = "\n".join(textwrap.wrap("Cel: " + state.objective_text(), 76))
     workbench.enabled = state.workbench_placed
     car.show_part(state.installed_part)
-    car.set_model(state.current_car)
+    car.set_model(state.current_car, state.car_color, state.car_dirty)
 
 
 # przyciski wyboru zadania (prawa strona)
@@ -522,7 +555,7 @@ def refresh_task_buttons():
         b.enabled = False
     task_buttons.clear()
     show = (not state.current_task and state.workbench_placed
-            and not shop_open and not install_open and neighbour_open is None)
+            and not shop_open and not install_open and neighbour_open is None and not wash_open)
     if not show:
         return
     y = 0.16
@@ -605,6 +638,14 @@ def rebuild_shop():
         items.append((f"Zapłać dług/mandaty — {state.fine_debt} zł", "debt"))
     if state.workbench_placed and not state.workbench_pro:
         items.append((f" Stół PRO (+10% nagród) — {WORKBENCH_PRO_PRICE} zł", "pro"))
+    if state.car_dirty:
+        items.append((f"Umyj swoje auto zestawem do mycia — 0 zł "
+                      f"(zestaw {TOOLS['mycie']['price']} zł) albo myjnia "
+                      f"{CAR_WASH_PRICE} zł", "wash_own"))
+    for cid, col in CAR_COLORS.items():
+        if cid != state.car_color:
+            items.append((f"Lakierowanie auta na kolor {col['name']} "
+                          f"(z myciem) — {REPAINT_PRICE} zł", f"repaint:{cid}"))
     if state.installed_part and not state.current_task:
         t = TASKS[state.installed_part]
         items.append((f"Sprzedaj: {t['part']} — +{t['part_price'] // 2} zł", "sell"))
@@ -662,6 +703,10 @@ def shop_buy(action):
         ok, msg = state.buy_car(action[4:])
     elif action == "debt":
         ok, msg = state.pay_debt()
+    elif action == "wash_own":
+        ok, msg = state.wash_car()
+    elif action.startswith("repaint:"):
+        ok, msg = state.repaint(action[8:])
     else:
         ok, msg = False, "?"
     show_message(msg, 5)
@@ -825,14 +870,20 @@ def open_neighbour(i):
     need = ""
     if job["tools"]:
         need = " Potrzeba: " + ", ".join(TOOLS[t]["name"] for t in job["tools"]) + "."
-    title = Button(text=f"SĄSIAD: {job['name']}  (+{job['pay']} zł)",
-                   scale=(0.56, 0.06), position=(0, 0.32),
+    pref = NEIGHBOUR_PREFS[i]
+    title = Button(text=f"{pref['name'].upper()}: {job['name']}  (+{job['pay']} zł)",
+                   scale=(0.56, 0.06), position=(0, 0.36),
                    color=color.rgb32(96, 52, 140), text_color=color.white)
     neighbour_buttons.append(title)
-    desc = Button(text=job["desc"] + need, scale=(0.56, 0.075), position=(0, 0.24),
+    desc = Button(text="\n".join(textwrap.wrap(job["desc"] + need, 46)),
+                  scale=(0.56, 0.07), position=(0, 0.29),
                   color=color.dark_gray, text_color=color.white)
-    desc.text_entity.scale = 0.8
     neighbour_buttons.append(desc)
+    pref_btn = Button(text="\n".join(textwrap.wrap(
+                          state.neighbour_preferences_text(i), 46)),
+                      scale=(0.56, 0.06), position=(0, 0.225),
+                      color=color.rgb32(52, 44, 72), text_color=color.yellow)
+    neighbour_buttons.append(pref_btn)
     if neighbour_cooldown.get(i, 0) > 0:
         label = f"Sąsiad odpoczywa — wróć za {int(neighbour_cooldown[i])} s"
         action = None
@@ -847,7 +898,18 @@ def open_neighbour(i):
                color=color.rgb32(38, 110, 60) if action else color.rgb32(80, 80, 88),
                text_color=color.white, on_click=action)
     neighbour_buttons.append(b)
-    b2 = Button(text="Zamknij (E)", scale=(0.56, 0.05), position=(0, 0.09),
+    if i in state.sold_to_neighbours:
+        sell_label = f"{pref['name']} już kupił od ciebie auto"
+        sell_action = None
+    else:
+        sell_label = (f"Pokaż auto / Sprzedaj auto sąsiadowi "
+                      f"(cena ok. {state.car_value(i)} zł)")
+        sell_action = lambda: show_car_to_neighbour(i)
+    bs = Button(text=sell_label, scale=(0.56, 0.06), position=(0, 0.09),
+                color=color.rgb32(170, 110, 20) if sell_action else color.rgb32(80, 80, 88),
+                text_color=color.white, on_click=sell_action)
+    neighbour_buttons.append(bs)
+    b2 = Button(text="Zamknij (E)", scale=(0.56, 0.05), position=(0, 0.025),
                 color=color.rgb32(60, 60, 72), text_color=color.white,
                 on_click=close_neighbour)
     neighbour_buttons.append(b2)
@@ -907,6 +969,85 @@ def finish_neighbour_job():
         persist()
     refresh_hud(); refresh_task_buttons()
 
+def show_car_to_neighbour(i):
+    """Sąsiad ogląda auto krok po kroku; kupuje tylko, jak wszystko pasuje."""
+    info = state.inspect_car(i)
+    close_neighbour()
+    steps = info["messages"]
+    for n, step in enumerate(steps):
+        invoke(show_message, step, 4.5, delay=n * 2.2)
+    if info["will_buy"]:
+        def do_sale():
+            ok, msg = state.sell_car_to_neighbour(i)
+            show_message(msg, 9)
+            if ok:
+                persist()
+            refresh_hud(); refresh_task_buttons()
+        invoke(do_sale, delay=len(steps) * 2.2)
+    else:
+        invoke(show_message,
+               "Popraw to, co sąsiadowi się nie podoba (myjnia/zestaw do mycia, "
+               "lakierowanie i ulepszenia w sklepie) i pokaż auto jeszcze raz!",
+               7, delay=len(steps) * 2.2)
+
+
+# ------------------------------------------------------------------ myjnia
+wash_buttons = []
+wash_open = False
+
+
+def close_wash():
+    global wash_open
+    wash_open = False
+    for b in wash_buttons:
+        b.enabled = False
+    wash_buttons.clear()
+    refresh_task_buttons()
+
+
+def open_wash():
+    global wash_open
+    close_shop(); close_install(); close_neighbour()
+    wash_open = True
+    refresh_task_buttons()
+    for b in wash_buttons:
+        b.enabled = False
+    wash_buttons.clear()
+    clean = "BRUDNE" if state.car_dirty else "czyste"
+    title = Button(text=f"MYJNIA SAMOCHODOWA   auto: {clean}   kasa: {state.money} zł",
+                   scale=(0.56, 0.06), position=(0, 0.32),
+                   color=color.rgb32(10, 110, 170), text_color=color.white)
+    wash_buttons.append(title)
+    for label, premium, y in (
+            (f"Program podstawowy — {CAR_WASH_PRICE} zł (piana i szczotki)", False, 0.24),
+            (f"Program PREMIUM z woskiem — {CAR_WASH_PREMIUM_PRICE} zł "
+             "(auto dłużej czyste)", True, 0.17)):
+        b = Button(text=label, scale=(0.56, 0.06), position=(0, y),
+                   color=color.rgb32(24, 130, 190), text_color=color.white,
+                   on_click=lambda premium=premium: do_car_wash(premium))
+        wash_buttons.append(b)
+    b2 = Button(text="Zamknij (E)", scale=(0.56, 0.05), position=(0, 0.10),
+                color=color.rgb32(60, 60, 72), text_color=color.white,
+                on_click=close_wash)
+    wash_buttons.append(b2)
+
+
+def do_car_wash(premium):
+    show_message("Myjnia: wjeżdżasz... piana! Szczotki myją auto...", 3)
+    def finish():
+        ok, msg = state.car_wash(premium=premium)
+        show_message(msg, 7)
+        if ok:
+            persist()
+        close_wash()
+        refresh_hud(); refresh_task_buttons()
+    invoke(finish, delay=1.6)
+
+
+def near_car_wash():
+    return dist2d(car.position, CAR_WASH) < 10
+
+
 # ------------------------------------------------------------------ cel / jazda
 def current_target():
     if delivery_target is not None:
@@ -963,6 +1104,9 @@ def interact():
     if neighbour_open is not None:
         close_neighbour()
         return
+    if wash_open:
+        close_wash()
+        return
     if shop_open:
         close_shop()
         return
@@ -988,11 +1132,14 @@ def interact():
         show_message("Garaż: wybierz zadanie z listy po prawej. "
                      "C — przesiądź się na inne auto.", 4)
         return
+    if near_car_wash():
+        open_wash()
+        return
     ni = near_neighbour()
     if ni is not None:
         neighbour_interact(ni)
         return
-    show_message("Podjedź do sklepu, garażu albo domu sąsiada i naciśnij E.", 3.5)
+    show_message("Podjedź do sklepu, garażu, myjni albo domu sąsiada i naciśnij E.", 3.5)
 
 
 def start_delivery():
@@ -1056,6 +1203,8 @@ def input(key):
     elif key == "escape":
         if shop_open:
             close_shop()
+        elif wash_open:
+            close_wash()
         elif neighbour_open is not None:
             close_neighbour()
         elif install_open:
@@ -1069,6 +1218,7 @@ cam_pos = Vec3(GARAGE.x, 5, GARAGE.z - 10)
 frame_count = 0
 hazard_timer = 0.0
 hazard_warned = None
+dirt_timer = 0.0
 
 
 def hazard_at(pos):
@@ -1081,6 +1231,7 @@ def hazard_at(pos):
 def update():
     global message_timer, delivery_target, frame_count
     global hazard_timer, hazard_warned, police_dir, police_cooldown, police_alert
+    global dirt_timer
     global active_neighbour_job
     frame_count += 1
     dt = min(time.dt, 0.05)
@@ -1089,7 +1240,7 @@ def update():
         if message_timer <= 0:
             hud_message.text = ""
     # --- jazda
-    if not shop_open and not install_open and neighbour_open is None and not SCREENSHOT:
+    if not shop_open and not install_open and neighbour_open is None and not wash_open and not SCREENSHOT:
         stats = state.car_stats()
         hazard = hazard_at(car.position)
         accel = 0
@@ -1153,6 +1304,17 @@ def update():
         for w in car.wheels:
             w.rotation_x += car.speed * dt * 130
         car.body.rotation_z = -steer * min(1, abs(car.speed) / 20) * 2.2
+        # auto brudnieje z czasem jazdy (wosk z myjni premium chroni dłużej)
+        if abs(car.speed) > 3 and not state.car_dirty:
+            dirt_timer += dt
+            if dirt_timer > 150:
+                dirt_timer = 0.0
+                state.make_car_dirty()
+                if state.car_dirty:
+                    show_message("Auto zrobiło się brudne od jazdy. "
+                                 "Umyj je na myjni albo zestawem do mycia!", 5)
+                    persist()
+                refresh_hud()
     # --- cele i punkty pracy
     target = current_target()
     if target is not None:
@@ -1225,7 +1387,7 @@ def update():
         need = HAZARDS[state.stuck_kind]["tool"]
         hud_prompt.text = (f"ZAKOPANY ({HAZARDS[state.stuck_kind]['name']}) — "
                            f"E: kop łopatą ({state.dig_progress}/4) • H: pomoc drogowa")
-    elif shop_open or install_open or neighbour_open is not None:
+    elif shop_open or install_open or neighbour_open is not None or wash_open:
         hud_prompt.text = ""
     elif near_shop():
         hud_prompt.text = "E — otwórz sklep"
@@ -1233,8 +1395,11 @@ def update():
         hud_prompt.text = "E — postaw stół warsztatowy"
     elif near_garage() and state.phase == "return":
         hud_prompt.text = "E — zacznij montaż w garażu"
+    elif near_car_wash():
+        hud_prompt.text = (f"E — MYJNIA: mycie {CAR_WASH_PRICE} zł / "
+                           f"premium z woskiem {CAR_WASH_PREMIUM_PRICE} zł")
     elif near_neighbour() is not None:
-        hud_prompt.text = "E — praca u sąsiada (dorób na auto i ulepszenia)"
+        hud_prompt.text = "E — sąsiad: praca albo pokaż / sprzedaj auto"
     else:
         hud_prompt.text = ""
     # minimapa
@@ -1243,6 +1408,7 @@ def update():
     for dot, (nx, nz) in zip(dot_neighbours, NEIGHBOURS):
         dot.position = to_map(Vec3(nx, 0, nz))
     dot_shop.position = to_map(SHOP)
+    dot_wash.position = to_map(CAR_WASH)
     dot_garage.position = to_map(GARAGE)
     if target is not None:
         dot_target.enabled = True
@@ -1333,7 +1499,7 @@ def setup_screenshot(kind):
         refresh_hud()
         hud_speed.text = f"79 km/h\nlimit {SPEED_LIMIT_KMH} km/h"
         hud_speed.color = color.red
-        show_message("POLICJA! Jechałeś 79 km/h, a limit to 50 km/h. Mandat 200 zł.", 9)
+        show_message("POLICJA! Jechałeś 79 km/h, a limit to 50 km/h. Mandat 400 zł.", 9)
         camera.position = Vec3(-11, 5.0, 10)
         camera.look_at(Vec3(5, 1.2, 0))
     elif kind == "sasiad":
@@ -1345,10 +1511,40 @@ def setup_screenshot(kind):
         car.heading = 35
         car.sync()
         refresh_hud()
-        show_message("Sąsiad ma pracę: odśnież podjazd łopatą (+160 zł). "
+        show_message("Sąsiad ma pracę: odśnież podjazd łopatą (+200 zł). "
                      "Uważaj na głęboki śnieg obok!", 9)
         camera.position = Vec3(-38, 7.5, -2)
         camera.look_at(Vec3(-22, 1.2, 16))
+    elif kind == "sprzedaz":
+        state.workbench_placed = True
+        state.tutorial_step = 5
+        state.phase = "choose"
+        state.tools = list(TOOLS)
+        state.money = 5000
+        state.car_dirty = True
+        car.root.position = Vec3(-24, 0, 12.5)
+        car.heading = 20
+        car.sync()
+        refresh_hud()
+        open_neighbour(0)
+        show_message("Pan Marek ogląda auto: Nie kupię, auto jest brudne! "
+                     "Wolę niebieski kolor i opony terenowe.", 9)
+        camera.position = Vec3(-36, 6.5, 0)
+        camera.look_at(Vec3(-24, 1.2, 16))
+    elif kind == "myjnia":
+        state.workbench_placed = True
+        state.tutorial_step = 5
+        state.phase = "choose"
+        state.tools = list(TOOLS)
+        state.car_dirty = True
+        car.root.position = Vec3(CAR_WASH.x, 0, CAR_WASH.z + 8)
+        car.heading = 180
+        car.sync()
+        refresh_hud()
+        open_wash()
+        show_message("Myjnia: program podstawowy 40 zł, premium z woskiem 60 zł.", 9)
+        camera.position = Vec3(CAR_WASH.x - 14, 7.5, CAR_WASH.z + 21)
+        camera.look_at(Vec3(CAR_WASH.x, 1.5, CAR_WASH.z))
     cam_pos = camera.position
 
 

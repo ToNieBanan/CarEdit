@@ -1,7 +1,7 @@
 # CarEdit 🚗🔧
 
 Gra 3D o własnym warsztacie samochodowym. Zaczynasz w **pustym garażu** — masz
-tylko auto **Volt S** (elektryczny sedan w stylu Tesli) i 1500 zł. Resztę musisz
+tylko auto **Volt S** (elektryczny sedan w stylu Tesli) i **1000 zł**. Resztę musisz
 kupić i zarobić sam, jak w prawdziwym życiu!
 
 ## Jak grać
@@ -9,8 +9,9 @@ kupić i zarobić sam, jak w prawdziwym życiu!
 ### Samouczek (na początku)
 1. Jedź do **sklepu auto-części** (strzałka i minimapa pokazują drogę).
 2. Kup **stół warsztatowy** (250 zł) — podjedź do sklepu i naciśnij **E**.
-3. Kup **podstawowe narzędzia** (300 zł): śrubokręt, klucze nasadowe/oczkowe,
-   lewarek i klucz do kół.
+3. Kup **podstawowe narzędzia** (440 zł): śrubokręt (30 zł), zestaw kluczy
+   (150 zł), lewarek (180 zł) i klucz do kół (80 zł). Po samouczku zostanie
+   ci jeszcze na łopatę do śniegu (60 zł).
 4. Wróć do garażu i **postaw stół** (E w garażu) — dopiero wtedy pojawi się
    w garażu razem z tablicą narzędzi.
 5. Wybierz pierwsze zadanie z listy po prawej stronie ekranu.
@@ -25,9 +26,9 @@ Wybierasz 1 z 3 zadań, jedziesz do sklepu po część, wracasz do garażu,
 
 | Zadanie | Część | Nagroda | Praca po montażu |
 |---|---|---|---|
-| Pług śnieżny | 400 zł | 950 zł | Odśnieżanie oznaczonej drogi |
-| Neony i światła LED | 300 zł | 750 zł | Nocna dostawa ze światłami |
-| Opony terenowe + lift | 500 zł | 1150 zł | Przewóz paczek po wybojach |
+| Pług śnieżny | 600 zł | 1600 zł | Odśnieżanie oznaczonej drogi |
+| Neony i światła LED | 300 zł | 1050 zł | Nocna dostawa ze światłami |
+| Opony terenowe + lift | 800 zł | 1900 zł | Przewóz paczek po wybojach |
 
 Po pracy możesz **sprzedać część** w sklepie (połowa ceny) albo zostawić ją na
 aucie i wybrać kolejne zadanie. Za zadania dostajesz XP i awansujesz na wyższe
@@ -37,19 +38,21 @@ poziomy. Brakuje kasy? Naciśnij **J** — dostawa paczki daje +150 zł.
 Na mapie są **zaspy głębokiego śniegu** i **plamy błota** (ze znakami
 ostrzegawczymi). Wjedziesz w nie — auto mocno zwalnia, a jak się zatrzymasz,
 **zakopiesz się** i nie pojedziesz dalej. Wyjście:
-- kup w sklepie **łopatę do odśnieżania (90 zł)** do śniegu i **szpadel
-  (100 zł)** do błota — zła łopata nie pomoże, gra napisze, która jest dobra;
+- kup w sklepie **łopatę do odśnieżania (60 zł)** do śniegu i **szpadel
+  (70 zł)** do błota — zła łopata nie pomoże, gra napisze, która jest dobra;
 - naciskaj **E** przy aucie (4 razy), aż się odkopiesz;
-- nie masz łopaty? Naciśnij **H** — **pomoc drogowa** wyciągnie auto za 150 zł
+- nie masz łopaty? Naciśnij **H** — **pomoc drogowa** wyciągnie auto za 250 zł
   (jak nie masz tyle kasy, reszta dopisze się do długu).
 
-**Lepsze opony** ze sklepu (600 zł), opony terenowe z zadania i terenówka
+**Lepsze opony** ze sklepu (1200 zł), opony terenowe z zadania i terenówka
 Volt Pickup 4x4 sprawiają, że zakopujesz się dużo trudniej.
 
 ### Policja i mandaty 🚓
 Po mieście jeździ **radiowóz** z kogutami. Limit prędkości to **50 km/h**
 (prędkość i limit widać w prawym dolnym rogu, na czerwono = za szybko).
-Przekroczysz limit **w zasięgu policji** — dostaniesz **mandat 200 zł**.
+Przekroczysz limit **w zasięgu policji** — dostaniesz **mandat jak w Polsce**:
+do 20 km/h ponad limit **200 zł**, do 30 km/h ponad **400 zł**,
+a jeszcze szybciej **800 zł**.
 Kasa nie schodzi poniżej 0: niezapłacona reszta mandatu to **dług**, który
 spłacasz w sklepie. Po mandacie policja daje ci chwilę spokoju.
 
@@ -59,20 +62,55 @@ Przy drodze stoją **4 domy sąsiadów** (fioletowe punkty na minimapie, szyld
 
 | Praca u sąsiada | Potrzeba | Zapłata |
 |---|---|---|
-| Odśnież podjazd | łopata do odśnieżania | 160 zł |
+| Odśnież podjazd | łopata do odśnieżania | 200 zł |
 | Przewieź zakupy ze sklepu | — | 180 zł |
-| Umyj auto sąsiada | zestaw do mycia (60 zł) | 140 zł |
-| Wymień koło | lewarek + klucz do kół | 260 zł |
+| Umyj auto sąsiada | zestaw do mycia (40 zł) | 120 zł |
+| Wymień koło | lewarek + klucz do kół | 300 zł |
 
 Po pracy sąsiad odpoczywa 45 sekund, ale inni sąsiedzi mają kolejne prace —
 tak zarobisz na **ulepszenia** i **nowe auta** w sklepie:
-- **Mocniejszy silnik** — 800 zł (szybciej i lepsze przyspieszenie),
-- **Lepsze opony** — 600 zł (mniej zakopywania w śniegu/błocie),
-- **Volt Pickup 4x4** — 2500 zł (terenówka, prawie się nie zakopuje),
-- **Volt GT Sport** — 4000 zł (bardzo szybkie — uważaj na policję!).
+- **Mocniejszy silnik** — 1800 zł (szybciej i lepsze przyspieszenie),
+- **Lepsze opony** — 1200 zł (mniej zakopywania w śniegu/błocie),
+- **Volt Pickup 4x4** — 9000 zł (terenówka, prawie się nie zakopuje),
+- **Volt GT Sport** — 14000 zł (bardzo szybkie — uważaj na policję!).
 
 Kupione auto zmieniasz w garażu klawiszem **C**. Sklep ma teraz strony —
 przyciski na dole listy.
+
+### Myjnia samochodowa 🧽
+Auto **brudnieje** od jazdy po śniegu/błocie i z czasem (widać to po lakierze
+i w HUD: „BRUDNE”). Na mapie stoi **MYJNIA** (jasnoniebieski punkt na minimapie).
+Podjedź i naciśnij **E**:
+- **program podstawowy — 40 zł** (piana i szczotki, jak w prawdziwym życiu),
+- **program PREMIUM z woskiem — 60 zł** (auto dłużej zostaje czyste).
+
+Taniej: kup **zestaw do mycia (40 zł)** i umyj auto sam w sklepie za darmo.
+Czyste auto jest ważne, bo sąsiad kupujący auto nie kupi brudnego!
+
+### Sprzedaż auta sąsiadowi 🚗💰
+U sąsiada (E przy domu) jest opcja **„Pokaż auto / Sprzedaj auto sąsiadowi”**.
+Sąsiad **ogląda auto krok po kroku i NIE zawsze kupuje** — każdy ma stałe
+preferencje i budżet (widać je w menu sąsiada):
+
+| Sąsiad | Lubi kolor | Chce | Budżet |
+|---|---|---|---|
+| Pan Marek | niebieski | opony terenowe | 10000 zł |
+| Pani Zosia | żółty | neony LED | 8500 zł |
+| Pan Tomek | czarny | mocniejszy silnik, bez długu | 19000 zł |
+| Pani Ania | czerwony | pług śnieżny, poziom auta min. 2 | 10000 zł |
+
+Wszyscy chcą **czystego auta**. Jak coś im się nie podoba, **mówią dokładnie co**:
+„Nie kupię, auto jest brudne!”, „Nie lubię tego koloru, wolę niebieski”,
+„Za słaby silnik!”, „Brakuje neonów!”. Wtedy możesz to **zmienić** — umyć auto
+na myjni, **przemalować auto w sklepie (lakierowanie 1800 zł, jak w prawdziwym
+życiu, z wyborem koloru i myciem)**, dokupić ulepszenie albo zamontować część —
+i pokazać auto **jeszcze raz temu samemu sąsiadowi**.
+
+Cena sprzedaży: baza auta (Volt S 5000 zł, Pickup 10500 zł, GT 16500 zł)
++ ulepszenia i zamontowana część + 300 zł za czyste auto + 2200 zł za kolor
+taki, jak lubi sąsiad — więc lakierowanie pod sąsiada się opłaca. Po sprzedaży
+**nie zostajesz bez auta**: jeśli nie masz innego, dostajesz podstawowe auto
+zastępcze Volt S. Każdy sąsiad kupi od ciebie tylko raz.
 
 ### Montaż jak w prawdziwym warsztacie (IRL)
 Każdy montaż ma 6–7 etapów z **różnymi narzędziami**, np. przy oponach
@@ -88,9 +126,10 @@ kliknij **ELEMENT AUTA**. Złe narzędzie? Gra napisze po polsku, co tu trzeba.
 - **W / S** (lub strzałki) — gaz / hamulec i wsteczny
 - **A / D** — skręcanie
 - **Spacja** — hamulec ręczny
-- **E** — sklep / postawienie stołu / montaż / praca u sąsiada / odkopanie łopatą
+- **E** — sklep / postawienie stołu / montaż / sąsiad (praca i sprzedaż auta) /
+  myjnia / odkopanie łopatą
 - **J** — praca dorywcza: dostawa paczki (+150 zł)
-- **H** — pomoc drogowa, gdy zakopiesz się bez łopaty (150 zł)
+- **H** — pomoc drogowa, gdy zakopiesz się bez łopaty (250 zł)
 - **C** — zmień auto (tylko w garażu)
 - **R** — powrót autem do garażu (nie działa, gdy jesteś zakopany!)
 - **F9** — nowa gra (kasuje zapis, trzeba nacisnąć 2 razy)
@@ -98,7 +137,7 @@ kliknij **ELEMENT AUTA**. Złe narzędzie? Gra napisze po polsku, co tu trzeba.
 
 Na ekranie widać kasę, poziom, aktualny cel, strzałkę z odległością do celu,
 prędkość z limitem 50 km/h i minimapę (czerwony punkt = ty, zielony = sklep,
-żółty = garaż, niebieski = policja, fioletowe = sąsiedzi).
+żółty = garaż, niebieski = policja, fioletowe = sąsiedzi, jasnoniebieski = myjnia).
 
 Zapis gry (kasa, poziom, narzędzia, stół) trzyma się w `~/.caredit/save.json`.
 
