@@ -1,8 +1,12 @@
 # CarEdit 🚗🔧
 
 Gra 3D o własnym warsztacie samochodowym. Zaczynasz w **pustym garażu** — masz
-tylko auto **Volt S** (elektryczny sedan w stylu Tesli) i **1000 zł**. Resztę musisz
-kupić i zarobić sam, jak w prawdziwym życiu!
+tylko starego **grata Golfik 1.2** (rdza, wgniecenia, rysy, brudny, zużyte
+opony, czasem gaśnie i nie odpala za pierwszym razem) i **1000 zł**. Zarabiasz
+na gracie, naprawiasz go, sprzedajesz sąsiadowi i kupujesz lepsze auta:
+**Teslo Model 3** (elektryk jak Tesla, 12000 zł), **Fordzik Pickup 4x4**
+(18000 zł) i **Porsze GT** (26000 zł). Modele są wzorowane na prawdziwych
+autach, ale nazwy i znaczki są stylizowane (bez logo marek).
 
 ## Jak grać
 
@@ -58,7 +62,7 @@ ostrzegawczymi). Wjedziesz w nie — auto mocno zwalnia, a jak się zatrzymasz,
   (jak nie masz tyle kasy, reszta dopisze się do długu).
 
 **Lepsze opony** ze sklepu (1200 zł), opony terenowe z zadania i terenówka
-Volt Pickup 4x4 sprawiają, że zakopujesz się dużo trudniej.
+Fordzik Pickup 4x4 sprawiają, że zakopujesz się dużo trudniej.
 
 ### Policja i mandaty 🚓
 Po mieście jeździ **radiowóz** z kogutami. Limit prędkości to **50 km/h**
@@ -97,17 +101,23 @@ Po rozmowie sąsiad wraca do domu i zamyka drzwi. Prace u sąsiadów:
 Po pracy sąsiad odpoczywa 45 sekund, ale inni sąsiedzi mają kolejne prace —
 tak zarobisz na **ulepszenia** i **nowe auta** w sklepie:
 - **Mocniejszy silnik** — 1800 zł (szybciej i lepsze przyspieszenie),
-- **Lepsze opony** — 1200 zł (mniej zakopywania w śniegu/błocie),
-- **Volt Pickup 4x4** — 9000 zł (terenówka, prawie się nie zakopuje),
-- **Volt GT Sport** — 14000 zł (bardzo szybkie — uważaj na policję!).
+- **Naprawa silnika grata** — 700 zł (odpala od razu, nie gaśnie, mniej dymi),
+- **Blacharka i lakier grata** — 600 zł (rdza, wgniecenia i rysy znikają),
+- **Nowe opony** — 1200 zł (mniej zakopywania w śniegu/błocie),
+- **Teslo Model 3** — 12000 zł (elektryk: bateria, zasięg, ładowarka),
+- **Fordzik Pickup 4x4** — 18000 zł (terenówka, prawie się nie zakopuje),
+- **Porsze GT** — 26000 zł (bardzo szybkie — uważaj na policję!).
 
 Kupione auto zmieniasz w garażu klawiszem **C**. Sklep ma teraz strony —
 przyciski na dole listy.
 
 ### Bank i pożyczka 🏦
-Na mapie stoi **BANK** (zielony punkt na minimapie, szyld BANK). Podjedź
-autem, **wysiądź klawiszem F**, podejdź pieszo do **okienka** (pracownik
-z chmurką) i naciśnij **E**. Pożyczka jak w prawdziwym życiu:
+Na mapie stoi **BANK** — prawdziwy **budynek z drzwiami**, nie budka:
+ściany, dach, duże witryny, szyld BANK nad wejściem i **automatyczne drzwi
+rozsuwane**. Podjedź autem, **wysiądź klawiszem F**, podejdź pieszo — drzwi
+same się otworzą — wejdź **do środka**: podłoga, **lada i okienko kasowe**,
+pracownik za ladą z chmurką, krzesła poczekalni, plakat pożyczki
+i oświetlenie. Przy ladzie naciśnij **E**. Pożyczka jak w prawdziwym życiu:
 - kwoty do wyboru: **1000 / 3000 / 5000 zł**,
 - **oprocentowanie 10% łącznie** (pożyczasz 1000 zł, oddajesz 1100 zł),
 - **rata co dzień gry** (dzień gry = 3 minuty), **termin 7 dni gry**,
@@ -142,10 +152,10 @@ preferencje i budżet:
 
 | Sąsiad | Lubi kolor | Chce | Budżet |
 |---|---|---|---|
-| Pan Marek | niebieski | opony terenowe | 10000 zł |
-| Pani Zosia | żółty | neony LED | 8500 zł |
-| Pan Tomek | czarny | mocniejszy silnik, bez długu | 19000 zł |
-| Pani Ania | czerwony | pług śnieżny, poziom auta min. 2 | 10000 zł |
+| Pan Marek | niebieski | opony terenowe | 7000 zł |
+| Pani Zosia | żółty | neony LED | 3500 zł |
+| Pan Tomek | czarny | mocniejszy silnik, bez długu | 26000 zł |
+| Pani Ania | czerwony | pług śnieżny, poziom auta min. 2 | 9000 zł |
 
 Wszyscy chcą **czystego auta**. Jak coś im się nie podoba, **mówią dokładnie co**:
 „Nie kupię, auto jest brudne!”, „Nie lubię tego koloru, wolę niebieski”,
@@ -154,11 +164,11 @@ na myjni, **przemalować auto w sklepie (lakierowanie 1800 zł, jak w prawdziwym
 życiu, z wyborem koloru i myciem)**, dokupić ulepszenie albo zamontować część —
 i pokazać auto **jeszcze raz temu samemu sąsiadowi**.
 
-Cena sprzedaży: baza auta (Volt S 5000 zł, Pickup 10500 zł, GT 16500 zł)
-+ ulepszenia i zamontowana część + 300 zł za czyste auto + 2200 zł za kolor
-taki, jak lubi sąsiad — więc lakierowanie pod sąsiada się opłaca. Po sprzedaży
-**nie zostajesz bez auta**: jeśli nie masz innego, dostajesz podstawowe auto
-zastępcze Volt S. Każdy sąsiad kupi od ciebie tylko raz.
+Cena sprzedaży: baza auta (grat tylko 900 zł, Teslo 9500 zł, Pickup 15000 zł,
+Porsze GT 22000 zł, auto zbudowane od zera 16000 zł) + ulepszenia, część
+i przeróbka + 300 zł za czyste auto + bonus za kolor taki, jak lubi sąsiad.
+Po sprzedaży **nie zostajesz bez auta**: jeśli nie masz innego, kupujesz
+kolejnego taniego grata zastępczego. Każdy sąsiad kupi od ciebie tylko raz.
 
 ### Montaż jak w prawdziwym warsztacie (IRL)
 Każdy montaż ma 6–7 etapów z **różnymi narzędziami**, np. przy oponach
@@ -169,6 +179,85 @@ używasz taśmy mierniczej, wiertarki, śrubokręta, szczypiec, kabli i testera.
 
 **Jak montować:** kliknij właściwe narzędzie na pasku na dole ekranu, a potem
 kliknij **ELEMENT AUTA**. Złe narzędzie? Gra napisze po polsku, co tu trzeba.
+
+### Auta w detalach, silnik i biegi P R N D 🚗
+Każde auto ma **mega detale**: przetłoczenia i linie drzwi/maski/bagażnika,
+klamki, lusterka z kierunkowskazami, reflektory z **soczewkami i paskiem
+LED**, tylne światła, grill, zderzaki, progi, antenę, wycieraczki, szyby
+z ramkami, tablice rejestracyjne, końcówkę wydechu, a koła mają **oponę
+z bieżnikiem i napisem rozmiaru, felgę z ramionami, 5 śrub, tarczę
+hamulcową z otworami i kolorowy zacisk** oraz zawieszenie widoczne przy
+skręcie. Koła skręcają i kręcą się przy jeździe, kierownica skręca razem
+z nimi. W środku: fotele z zagłówkami i szwami, pasy, kierownica
+z przyciskami i stylizowanym logo, **zegary ze wskazówkami i liczbami**,
+kontrolki (kierunkowskazy, światła, hamulec ręczny, drzwi, pasy, check,
+temperatura), ekran środkowy z mapą, nawiewy, **dźwignia automatu
+P R N D**, pedały, lusterka, podsufitka i dywaniki.
+
+**Start silnika przyciskiem START — klawisz I** (test zegarów i kontrolek).
+Grat czasem nie odpala za pierwszym razem — rozrusznik kręci, spróbuj
+jeszcze raz; naprawa silnika pomaga. **Biegi automatu: 1=P, 2=R, 3=N, 4=D**
+albo rolka myszy. P = parkowanie (auto stoi), R = wsteczny, N = luz,
+D = jazda do przodu. Bez D auto nie jedzie do przodu, bez R nie cofa.
+HUD i zegary pokazują aktualny bieg. **Q/Z i X** kierunkowskazy, **L**
+światła z wiązką, **B** pasy, **K** maska, **T** bagażnik, **G** klakson,
+**Y** wycieraczki. Wsiadanie: drzwi się otwierają, postać siada, drzwi się
+zamykają, widok FPP przechodzi do fotela.
+
+### Paliwo, bateria, stacja i ładowarka ⛽🔋
+Grat jest na **benzynę**: wskaźnik paliwa, obrotomierz, głośny silnik, dym
+z wydechu. Paliwo schodzi od jazdy — tankujesz **pistoletem na stacji
+benzynowej** (czerwona wiata, **6,50 zł/l**): wysiądź (F), podejdź do
+dystrybutora (E), zapłać **kartą albo gotówką**.
+Elektryki (Teslo, Pickup, Porsze) mają **baterię % i zasięg w km**, wskaźnik
+mocy z **rekuperacją przy hamowaniu**, cichą jazdę i brak obrotomierza
+i paliwa. Ładujesz **kablem na ładowarce EV** (zielona wiata, **1,80 zł/kWh**,
+podłączanie kabla animacją, płatność kartą). Przy niskiej baterii/paliwie
+jest komunikat i auto słabiej przyspiesza, a przy 0% auto staje — pomoc
+drogowa (**H**) doładuje baterię albo przywiezie kanister.
+
+### Katalog przeróbek (144 opcje) i kontrakty bez końca 🛠️
+W sklepie są zakładki **Sklep / Przeróbki 100+ / Budowa od zera**. Katalog
+przeróbek ma **144 opcje** (typy × modele aut): pług śnieżny, neony, lift
+terenowy, taksówka, radiowóz, karetka, dostawczak, kamper, drift, rajdówka,
+monster truck, limuzyna, food truck, laweta, śmieciarka, wóz strażacki,
+kabriolet, wyścigówka, terenówka 4x4, przyczepa, bagażnik dachowy, światła
+LED, wydech sportowy, turbo, felgi sportowe, przyciemniane szyby, spoiler,
+dokładki, malowanie specjalne i więcej. Menu ma **kategorie i wyszukiwanie**;
+każda przeróbka ma cenę, wymagany poziom, narzędzia i zarobek. Montaż
+etapami narzędziami. Potem **wybór gracza**: pracować przeróbką (**J** —
+taksówka wozi pasażerów, laweta holuje, food truck sprzedaje jedzenie,
+pług odśnieża) **albo sprzedać auto drożej** sąsiadowi. **Kontrakty
+generują się bez końca** — po każdym ukończonym pojawia się nowy, losowy,
+z rosnącymi nagrodami. Gra nigdy się nie kończy!
+
+### Budowa auta od zera 🏗️
+Możesz zbudować **własne auto od zera**: w sklepie (zakładka Budowa od zera)
+kupujesz osobno **karoserię** (hatchback/sedan/pickup/sportowa), **silnik**
+(benzyna słaby/mocny albo elektryczny z baterią), skrzynię automatyczną,
+koła z felgami i oponami, hamulce, zawieszenie, wnętrze (fotele,
+kierownica, zegary), światła, szyby, wydech, akumulator i chłodnicę.
+Montaż w garażu **etapami narzędziami** (spawarka, lewarek, klucze,
+wiertarka): podejdź pieszo do auta w budowie i naciskaj **E**. Auto powstaje
+wizualnie etap po etapie — najpierw karoseria na kozłach, potem zawieszenie,
+koła ze śrubami, silnik itd. Na końcu test odpalenia — zbudowanym autem
+jeździsz (C w garażu), przerabiasz je, pracujesz nim i sprzedajesz drożej.
+
+### Mega sklep z półkami, kasa i komornik 🏬
+Sklep to **mega duży budynek z halą w środku**: regały z półkami i działami
+z szyldami **SILNIKI, KOŁA I OPONY, HAMULCE, WNĘTRZE, NARZĘDZIA, LAKIERY,
+ELEKTRYKA, KAROSERIE**, a na półkach widać silniki, koła, felgi, fotele
+i inne części. Chodzisz pieszo po sklepie (FPP), bierzesz część z półki
+(**E**), niesiesz ją przed sobą do **KASY**, kasjer wita cię w chmurce,
+płacisz **kartą albo gotówką** (animacja płatności) i część ląduje
+w ekwipunku/garażu.
+Możesz też **ukraść**: wyjść ze sklepu z częścią bez płacenia. Wtedy
+**alarm**, policja ściga cię radiowozem po mieście, a jak cię złapie,
+**nie ma więzienia — przychodzi KOMORNIK** i zabiera cenne rzeczy
+(kasę, narzędzia, części) o wartości ukradzionej części **plus kara**,
+z komunikatem, co zabrał. Jak zgubisz policję, część zostaje, ale rośnie
+poziom poszukiwania i następnym razem policja jest szybsza. HUD ostrzega
+przed kradzieżą, gdy niesiesz niezapłaconą część.
 
 ## Animacje 🎬
 Każda czynność ma widoczną animację i **pasek postępu** — nic nie dzieje
@@ -182,20 +271,25 @@ i iskry), śrubokręt (obracanie), klucze (dokręcanie), wiertarka (wibracje
 i opiłki), lewarek (pompowanie — auto się podnosi), klucz do kół (kręcenie),
 szczypce (zaciskanie), poziomica (przykładanie), łopata i szpadel (kopanie),
 gąbka (mycie auta sąsiada). Etap montażu/pracy zalicza się dopiero po
-animacji. Auto jest elektryczne, więc nie ma tankowania — jest myjnia
-i lakierowanie jak w prawdziwym życiu.
+animacji.
 
 ## Sterowanie
 - **Myszka** — rozglądanie w widoku FPP (w menu klikanie przycisków)
 - **V / F5** — przełącz widok: FPP (pierwsza osoba) / zza auta i postaci
-- **W / S** (lub strzałki) — gaz / hamulec i wsteczny, pieszo chodzenie
+- **I** — przycisk START: włącz/wyłącz silnik (test zegarów)
+- **1 / 2 / 3 / 4** albo **rolka myszy** — biegi automatu **P / R / N / D**
+- **W / S** (lub strzałki) — gaz / hamulec, pieszo chodzenie
 - **A / D** — skręcanie autem; pieszo w FPP krok w bok, zza postaci obracanie
 - **Spacja** — hamulec ręczny
-- **F** — wysiądź z auta / wsiądź do auta (przy myjni, sąsiadach i w garażu)
-- **E** — sklep / postawienie stołu / montaż / zapukaj do drzwi sąsiada /
-  automat myjni / odkopanie łopatą
-- **J** — praca dorywcza: dostawa paczki (+150 zł)
-- **H** — pomoc drogowa, gdy zakopiesz się bez łopaty (250 zł)
+- **Q/Z, X** — kierunkowskazy, **L** — światła, **B** — pasy,
+  **K** — maska, **T** — bagażnik, **G** — klakson, **Y** — wycieraczki
+- **F** — wysiądź z auta / wsiądź do auta (bank, sklep, myjnia, stacja,
+  ładowarka, sąsiedzi, garaż)
+- **E** — sklep i półki / kasa / montaż / zapukaj do drzwi sąsiada /
+  automat myjni / lada banku / dystrybutor / ładowarka / budowa auta /
+  odkopanie łopatą
+- **J** — praca przeróbką albo kontrakt bez końca
+- **H** — pomoc drogowa (zakopanie, pusty bak/bateria)
 - **C** — zmień auto (tylko w garażu)
 - **R** — powrót autem do garażu (nie działa, gdy jesteś zakopany!)
 - **F9** — nowa gra (kasuje zapis, trzeba nacisnąć 2 razy)

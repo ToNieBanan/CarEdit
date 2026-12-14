@@ -82,19 +82,69 @@ HAZARDS = {
 
 # ---------------------------------------------------------------- ulepszenia i auta
 UPGRADES = {
+    "naprawa_silnika": {"name": "Naprawa silnika grata", "price": 700,
+               "desc": "grat odpala za pierwszym razem, nie gaśnie i mniej dymi"},
+    "blacharka": {"name": "Blacharka i usuwanie rdzy", "price": 600,
+               "desc": "wgniecenia, rysy i rdza znikają — auto wygląda jak nowe"},
     "silnik": {"name": "Mocniejszy silnik", "price": 1800,
                "desc": "auto jedzie szybciej i lepiej przyspiesza"},
-    "opony":  {"name": "Lepsze opony (zimowe/terenowe)", "price": 1200,
-               "desc": "auto rzadziej zakopuje się w śniegu i błocie"},
+    "opony":  {"name": "Nowe opony (zimowe/terenowe)", "price": 1200,
+               "desc": "zamiast zużytych opon: lepsza przyczepność, mniej zakopywania"},
 }
+# Progresja aut: ZACZYNASZ OD GRATA (stary benzyniak), zarabiasz, naprawiasz,
+# sprzedajesz sąsiadowi i kupujesz lepsze — aż do elektryka jak Tesla.
 CARS = {
-    "volt":   {"name": "Volt S", "price": 0, "max_speed": 27, "accel": 16,
-               "grip": 1.0, "desc": "elektryczny sedan, twoje pierwsze auto"},
-    "pickup": {"name": "Volt Pickup 4x4", "price": 9000, "max_speed": 25, "accel": 15,
-               "grip": 2.2, "desc": "terenówka — prawie nie zakopuje się w śniegu/błocie"},
-    "gt":     {"name": "Volt GT Sport", "price": 14000, "max_speed": 34, "accel": 21,
-               "grip": 0.9, "desc": "sportowe auto — bardzo szybkie (uważaj na policję!)"},
+    "grat":   {"name": "Golfik 1.2 (stary grat)", "price": 0, "max_speed": 17, "accel": 7,
+               "grip": 0.65, "electric": False, "tank_liters": 35,
+               "desc": "stary benzyniak: rdza, wgniecenia, zużyte opony, "
+                       "czasem gaśnie i nie odpala za pierwszym razem"},
+    "volt":   {"name": "Teslo Model 3", "price": 12000, "max_speed": 27, "accel": 16,
+               "grip": 1.0, "electric": True, "battery_kwh": 60, "range_km": 400,
+               "desc": "elektryczny sedan jak Tesla: cichy, bateria i zasięg "
+                       "na ekranie, ładowanie na ładowarce"},
+    "pickup": {"name": "Fordzik Pickup 4x4", "price": 18000, "max_speed": 25, "accel": 15,
+               "grip": 2.2, "electric": True, "battery_kwh": 75, "range_km": 450,
+               "desc": "elektryczna terenówka — prawie nie zakopuje się w śniegu/błocie"},
+    "gt":     {"name": "Porsze GT", "price": 26000, "max_speed": 34, "accel": 21,
+               "grip": 0.9, "electric": True, "battery_kwh": 80, "range_km": 480,
+               "desc": "sportowy elektryk — bardzo szybki (uważaj na policję!)"},
+    "custom": {"name": "Twoje auto z garażu", "price": 0, "max_speed": 26, "accel": 15,
+               "grip": 1.0, "electric": False, "tank_liters": 40,
+               "battery_kwh": 65, "range_km": 420,
+               "desc": "auto zbudowane przez ciebie od zera z części"},
 }
+START_CAR = "grat"
+# Skrzynia automatyczna P R N D i energia (paliwo / bateria)
+GEARS = ("P", "R", "N", "D")
+FUEL_PRICE_PER_LITER = 6.50       # benzyna jak IRL
+CHARGE_PRICE_PER_KWH = 1.80       # ładowanie elektryka jak IRL
+LOW_ENERGY_PCT = 15               # poniżej: komunikat i słabsze przyspieszenie
+
+
+def shift_gear(current: str, target: str, speed_kmh: float) -> tuple[bool, str, str]:
+    """Zmiana biegu automatu. Zwraca (ok, nowy bieg, komunikat PL).
+    P tylko na postoju, R/D nie przełączysz w szybkiej jeździe w drugą stronę."""
+    if target not in GEARS:
+        return False, current, "Nie ma takiego biegu. Biegi: P R N D (klawisze 1-4)."
+    if target == current:
+        return True, current, f"Bieg {target}."
+    if target == "P" and abs(speed_kmh) > 2:
+        return False, current, "P (parkowanie) włączysz tylko, gdy auto stoi!"
+    if target == "R" and speed_kmh > 8:
+        return False, current, "Najpierw się zatrzymaj, potem włącz R (wsteczny)!"
+    if target == "D" and speed_kmh < -8:
+        return False, current, "Najpierw się zatrzymaj, potem włącz D (do przodu)!"
+    names = {"P": "P — parkowanie", "R": "R — wsteczny",
+             "N": "N — luz", "D": "D — jazda do przodu"}
+    return True, target, f"Bieg: {names[target]}."
+
+
+def gear_allows_drive(gear: str, engine_on: bool, forward: bool) -> bool:
+    """Bez D auto nie jedzie do przodu, bez R nie cofa, P/N = stoi, silnik
+    musi być odpalony (przycisk START / klawisz I)."""
+    if not engine_on:
+        return False
+    return gear == "D" if forward else gear == "R"
 
 # ---------------------------------------------------------------- sąsiedzi: dorabianie
 NEIGHBOUR_JOBS = {
@@ -124,15 +174,21 @@ CAR_COLORS = {
     "bialy":        {"name": "biały",        "rgb": (238, 240, 244)},
     "pomaranczowy": {"name": "pomarańczowy", "rgb": (245, 120, 20)},
     "fioletowy":    {"name": "fioletowy",    "rgb": (130, 60, 200)},
+    "szary":        {"name": "szary (wypłowiały)", "rgb": (118, 124, 132)},
 }
-DEFAULT_CAR_COLOR = {"volt": "czerwony", "pickup": "niebieski", "gt": "zolty"}
+DEFAULT_CAR_COLOR = {"grat": "szary", "volt": "czerwony",
+                     "pickup": "niebieski", "gt": "zolty", "custom": "zielony"}
 REPAINT_PRICE = 1800        # lakierowanie auta w sklepie (z myciem)
 CAR_WASH_PRICE = 40
 CAR_WASH_PREMIUM_PRICE = 60  # program premium z woskiem — auto dłużej czyste        # myjnia samochodowa na mapie
-CAR_BASE_VALUE = {"volt": 5000, "pickup": 10500, "gt": 16500}  # cena sprzedaży bazowa
-UPGRADE_VALUE = {"silnik": 1400, "opony": 900}   # ile ulepszenie dokłada do ceny
+# Ceny sprzedaży: grat tani, elektryk drogi (jak IRL)
+CAR_BASE_VALUE = {"grat": 900, "volt": 9500, "pickup": 15000, "gt": 22000, "custom": 16000}
+UPGRADE_VALUE = {"naprawa_silnika": 600, "blacharka": 550,
+                 "silnik": 1400, "opony": 900}
 CLEAN_BONUS = 300          # czyste auto jest warte więcej
-COLOR_MATCH_BONUS = 2200  # kolor sąsiada — lakierowanie (1800) się opłaca    # kolor taki, jak lubi sąsiad
+# Kolor sąsiada dokłada do ceny (lakierowanie 1800 opłaca się przy drogich
+# autach; przy gracie sąsiad dopłaca mniej, bo auto jest tanie)
+COLOR_MATCH_BONUS = {"grat": 500, "volt": 2200, "pickup": 2200, "gt": 2200, "custom": 2200}
 
 # Czego sąsiad może wymagać od auta (feature -> opis po polsku)
 CAR_FEATURES = {
@@ -146,13 +202,13 @@ CAR_FEATURES = {
 # ogląda auto i jak coś mu się nie podoba, mówi dokładnie co — gracz może
 # to zmienić (umyć, przemalować, dokupić ulepszenie) i pokazać auto jeszcze raz.
 NEIGHBOUR_PREFS = [
-    {"name": "Pan Marek", "budget": 10000, "color": "niebieski", "clean": True,
+    {"name": "Pan Marek", "budget": 7000, "color": "niebieski", "clean": True,
      "feature": "opony_terenowe", "no_debt": False, "min_car_level": 1},
-    {"name": "Pani Zosia", "budget": 8500, "color": "zolty", "clean": True,
+    {"name": "Pani Zosia", "budget": 3500, "color": "zolty", "clean": True,
      "feature": "neony", "no_debt": False, "min_car_level": 1},
-    {"name": "Pan Tomek", "budget": 19000, "color": "czarny", "clean": True,
+    {"name": "Pan Tomek", "budget": 26000, "color": "czarny", "clean": True,
      "feature": "silnik", "no_debt": True, "min_car_level": 1},
-    {"name": "Pani Ania", "budget": 10000, "color": "czerwony", "clean": True,
+    {"name": "Pani Ania", "budget": 9000, "color": "czerwony", "clean": True,
      "feature": "plug", "no_debt": False, "min_car_level": 2},
 ]
 
@@ -160,7 +216,7 @@ NEIGHBOUR_PREFS = [
 # steps: (narzędzie, opis czynności jak w prawdziwym warsztacie)
 TASKS = {
     "plug": {
-        "name": "Zamień Volt S w pług śnieżny",
+        "name": "Zamień auto w pług śnieżny",
         "part": "Pług śnieżny",
         "part_price": 600,
         "reward": 1600,
@@ -373,6 +429,195 @@ def loan_offer(amount: int) -> dict:
             "term_days": LOAN_TERM_DAYS}
 
 
+# ---------------------------------------------------------- katalog przeróbek
+# Ok. 100+ opcji: typy przeróbek × modele aut. Każda ma cenę, wymagany
+# poziom, narzędzia, pracę zarobkową i bonus do ceny sprzedaży.
+# Po przeróbce gracz wybiera: pracować przeróbką ALBO sprzedać auto drożej.
+_CONVERSION_TYPES = [
+    # (nazwa, kategoria, cena bazowa, poziom, praca, zarobek za zlecenie, wizual)
+    ("Pług śnieżny", "Praca", 900, 1, "odśnieżanie dróg", 420, "plug"),
+    ("Neony LED", "Wygląd", 650, 1, "pokazy świetlne", 260, "neon"),
+    ("Lift terenowy 4x4", "Teren", 1400, 2, "holowanie z błota", 520, "teren"),
+    ("Taksówka", "Praca", 1600, 2, "wożenie pasażerów", 480, "sign"),
+    ("Radiowóz policyjny", "Służby", 2600, 4, "patrole po mieście", 760, "sign"),
+    ("Karetka", "Służby", 3200, 5, "przewóz pacjentów", 900, "sign"),
+    ("Dostawczak", "Praca", 1800, 2, "rozwożenie paczek", 540, "sign"),
+    ("Kamper", "Podróże", 2800, 3, "wynajem kampera turystom", 820, "sign"),
+    ("Drift", "Sport", 2200, 3, "pokazy driftu", 700, "neon"),
+    ("Rajdówka", "Sport", 3000, 4, "rajdy po szutrze", 880, "teren"),
+    ("Monster truck", "Teren", 5200, 6, "pokazy monster trucków", 1400, "teren"),
+    ("Limuzyna", "Wygląd", 4600, 5, "wożenie gości na wesela", 1250, "sign"),
+    ("Food truck", "Praca", 3400, 3, "sprzedaż jedzenia", 950, "sign"),
+    ("Laweta", "Praca", 3000, 3, "holowanie aut", 900, "sign"),
+    ("Śmieciarka", "Praca", 2600, 3, "wywóz śmieci", 780, "sign"),
+    ("Wóz strażacki", "Służby", 4800, 6, "akcje gaśnicze", 1350, "sign"),
+    ("Kabriolet", "Wygląd", 2400, 3, "przejażdżki kabrioletem", 650, "sign"),
+    ("Wyścigówka torowa", "Sport", 4200, 5, "wyścigi na torze", 1200, "neon"),
+    ("Terenówka expedition", "Teren", 3600, 4, "wyprawy w teren", 1000, "teren"),
+    ("Przyczepa kempingowa", "Podróże", 1500, 2, "wynajem przyczepy", 460, "sign"),
+    ("Bagażnik dachowy + box", "Podróże", 700, 1, "przewóz bagaży", 280, "sign"),
+    ("Światła LED off-road", "Teren", 800, 1, "nocne wyprawy", 320, "neon"),
+    ("Wydech sportowy", "Sport", 1100, 2, "pokazy dźwięku wydechu", 400, "sign"),
+    ("Turbo / większa moc", "Sport", 2800, 4, "szybkie dostawy ekspresowe", 850, "sign"),
+    ("Felgi sportowe", "Wygląd", 1300, 2, "sesje zdjęciowe auta", 420, "sign"),
+    ("Przyciemniane szyby", "Wygląd", 600, 1, "prywatne przewozy VIP", 300, "sign"),
+    ("Spoiler GT", "Sport", 1000, 2, "pokazy tuningowe", 380, "neon"),
+    ("Dokładki i bodykit", "Wygląd", 1700, 3, "zloty tuningowe", 560, "neon"),
+    ("Malowanie specjalne", "Wygląd", 1500, 2, "reklama na aucie", 500, "sign"),
+    ("Dźwig / HDS", "Praca", 4400, 5, "podnoszenie ciężarów", 1250, "sign"),
+    ("Pług + solarka", "Praca", 1900, 3, "odśnieżanie i posypywanie dróg", 680, "plug"),
+    ("Auto nauki jazdy", "Praca", 1400, 2, "lekcje jazdy", 520, "sign"),
+    ("Kurier ekspresowy", "Praca", 1200, 1, "ekspresowe paczki", 430, "sign"),
+    ("Auto lodówka", "Praca", 2300, 3, "dostawy mrożonek", 720, "sign"),
+    ("Mobilny warsztat", "Praca", 2700, 4, "naprawy u klientów", 860, "sign"),
+    ("Auto ślubne", "Wygląd", 2000, 3, "wożenie pary młodej", 900, "sign"),
+]
+CONVERSION_CATEGORIES = sorted({t[1] for t in _CONVERSION_TYPES})
+CONVERSIONS = {}
+for _type_name, _cat, _base, _lvl, _job, _pay, _visual in _CONVERSION_TYPES:
+    for _car_id, _car in CARS.items():
+        if _car_id == "custom":
+            continue
+        _cid = f"{_type_name.lower().replace(' ', '_').replace('/', '')}__{_car_id}"
+        _mult = {"grat": 0.7, "volt": 1.0, "pickup": 1.25, "gt": 1.5}[_car_id]
+        CONVERSIONS[_cid] = {
+            "id": _cid,
+            "name": f"{_type_name} — {_car['name']}",
+            "type": _type_name, "category": _cat, "car": _car_id,
+            "price": int(_base * _mult),
+            "level": _lvl,
+            "tools": ["klucze", "wiertarka"] if _lvl >= 3 else ["klucze"],
+            "job": _job, "job_pay": int(_pay * _mult),
+            "value_bonus": int(_base * _mult * 1.35),
+            "visual": _visual,
+        }
+
+
+def search_conversions(query: str = "", category: str = "") -> list:
+    """Wyszukiwanie w katalogu przeróbek (nazwa/kategoria)."""
+    q = query.strip().lower()
+    out = []
+    for conv in CONVERSIONS.values():
+        if category and conv["category"] != category:
+            continue
+        if q and q not in conv["name"].lower() and q not in conv["job"].lower():
+            continue
+        out.append(conv)
+    return sorted(out, key=lambda c: (c["category"], c["price"]))
+
+
+# ---------------------------------------------------------- budowa auta od zera
+BUILD_PARTS = {
+    "karoseria_hatchback": {"name": "Karoseria hatchback", "price": 2500, "level": 2,
+                            "tools": ["spawarka"], "stage": "karoseria"},
+    "karoseria_sedan": {"name": "Karoseria sedan", "price": 3200, "level": 2,
+                        "tools": ["spawarka"], "stage": "karoseria"},
+    "karoseria_pickup": {"name": "Karoseria pickup", "price": 3800, "level": 3,
+                         "tools": ["spawarka"], "stage": "karoseria"},
+    "karoseria_sportowa": {"name": "Karoseria sportowa", "price": 5200, "level": 4,
+                           "tools": ["spawarka"], "stage": "karoseria"},
+    "silnik_benzyna_slaby": {"name": "Silnik benzynowy słaby 1.2", "price": 1800,
+                             "level": 2, "tools": ["klucze", "lewarek"], "stage": "silnik"},
+    "silnik_benzyna_mocny": {"name": "Silnik benzynowy mocny 2.0 turbo", "price": 4200,
+                             "level": 4, "tools": ["klucze", "lewarek"], "stage": "silnik"},
+    "silnik_elektryczny": {"name": "Silnik elektryczny z baterią", "price": 6500,
+                           "level": 5, "tools": ["klucze", "tester"], "stage": "silnik"},
+    "skrzynia_automat": {"name": "Skrzynia automatyczna P R N D", "price": 1600,
+                         "level": 2, "tools": ["klucze"], "stage": "skrzynia"},
+    "kola_felgi_opony": {"name": "Koła z felgami i oponami (4 szt.)", "price": 1400,
+                         "level": 1, "tools": ["klucze"], "stage": "kola"},
+    "hamulce": {"name": "Hamulce (tarcze + zaciski)", "price": 900, "level": 2,
+                "tools": ["klucze"], "stage": "hamulce"},
+    "zawieszenie": {"name": "Zawieszenie", "price": 1100, "level": 2,
+                    "tools": ["klucze", "lewarek"], "stage": "zawieszenie"},
+    "wnetrze": {"name": "Wnętrze (fotele, kierownica, zegary)", "price": 1300,
+                "level": 2, "tools": ["wiertarka"], "stage": "wnetrze"},
+    "swiatla": {"name": "Światła przód/tył LED", "price": 600, "level": 1,
+                "tools": ["tester"], "stage": "swiatla"},
+    "szyby": {"name": "Szyby", "price": 700, "level": 1,
+              "tools": ["szczypce"], "stage": "szyby"},
+    "wydech": {"name": "Wydech", "price": 550, "level": 1,
+               "tools": ["klucze"], "stage": "wydech"},
+    "akumulator": {"name": "Akumulator", "price": 350, "level": 1,
+                   "tools": ["klucze"], "stage": "akumulator"},
+    "chlodnica": {"name": "Chłodnica", "price": 500, "level": 2,
+                  "tools": ["klucze", "szczypce"], "stage": "chlodnica"},
+}
+BUILD_STAGES = ["karoseria", "zawieszenie", "kola", "hamulce", "silnik",
+                "skrzynia", "chlodnica", "wydech", "akumulator", "wnetrze",
+                "swiatla", "szyby"]
+BUILD_STAGE_NAMES = {
+    "karoseria": "Karoseria na kozłach", "zawieszenie": "Zawieszenie",
+    "kola": "Koła z felgami i śrubami", "hamulce": "Hamulce",
+    "silnik": "Silnik", "skrzynia": "Skrzynia automatyczna",
+    "chlodnica": "Chłodnica", "wydech": "Wydech", "akumulator": "Akumulator",
+    "wnetrze": "Wnętrze i zegary", "swiatla": "Światła", "szyby": "Szyby",
+}
+# Spawarka to nowe narzędzie do budowy od zera
+TOOLS.setdefault("spawarka", {"name": "Spawarka", "price": 800, "basic": False})
+
+# Kontrakty bez końca: losowe zlecenia, rosnące nagrody — gra się nie kończy
+CONTRACT_KINDS = [
+    ("Odśnież parking pod sklepem", "plug"), ("Zawieź pasażera na dworzec", "sign"),
+    ("Dostarcz paczki do sąsiadów", "sign"), ("Holuj zepsute auto do garażu", "sign"),
+    ("Sprzedaj jedzenie na rynku", "sign"), ("Przewieź meble do nowego domu", "sign"),
+    ("Zawieź turystów nad jezioro", "sign"), ("Dostarcz części do warsztatu", "sign"),
+    ("Odśnież drogę do banku", "plug"), ("Zawieź zakupy starszej pani", "sign"),
+    ("Przewieź rowery na wycieczkę", "sign"), ("Dostarcz kwiaty na wesele", "sign"),
+]
+
+
+def generate_contract(level: int, done: int,
+                      rng: random.Random | None = None) -> dict:
+    """Nowe losowe zlecenie. Nagroda rośnie z poziomem i liczbą kontraktów."""
+    r = rng or random
+    name, _visual = r.choice(CONTRACT_KINDS)
+    pay = int((220 + level * 60 + done * 12) * r.uniform(0.9, 1.5))
+    return {"name": name, "pay": pay, "xp": 25 + level * 5}
+
+
+
+# ------------------------------------------------- mega sklep, kradzież, komornik
+SHOP_DEPARTMENTS = ["SILNIKI", "KOŁA I OPONY", "HAMULCE", "WNĘTRZE",
+                    "NARZĘDZIA", "LAKIERY", "ELEKTRYKA", "KAROSERIE"]
+# Części na półkach sklepu: dział -> (akcja, nazwa, cena)
+SHOP_SHELF_ITEMS = [
+    ("SILNIKI", "buildpart:silnik_benzyna_slaby"),
+    ("SILNIKI", "buildpart:silnik_benzyna_mocny"),
+    ("SILNIKI", "buildpart:silnik_elektryczny"),
+    ("KOŁA I OPONY", "buildpart:kola_felgi_opony"),
+    ("KOŁA I OPONY", "upgrade:opony"),
+    ("HAMULCE", "buildpart:hamulce"),
+    ("HAMULCE", "buildpart:zawieszenie"),
+    ("WNĘTRZE", "buildpart:wnetrze"),
+    ("NARZĘDZIA", "tool:wiertarka"),
+    ("NARZĘDZIA", "tool:spawarka"),
+    ("NARZĘDZIA", "tool:mlotek"),
+    ("LAKIERY", "upgrade:blacharka"),
+    ("ELEKTRYKA", "buildpart:akumulator"),
+    ("ELEKTRYKA", "buildpart:swiatla"),
+    ("ELEKTRYKA", "tool:tester"),
+    ("KAROSERIE", "buildpart:karoseria_hatchback"),
+    ("KAROSERIE", "buildpart:karoseria_sedan"),
+    ("KAROSERIE", "buildpart:karoseria_sportowa"),
+    ("SILNIKI", "upgrade:naprawa_silnika"),
+    ("SILNIKI", "upgrade:silnik"),
+]
+
+
+def shelf_item_info(action: str) -> tuple[str, int]:
+    """Nazwa i cena części z półki sklepu."""
+    kind, _, ident = action.partition(":")
+    if kind == "buildpart" and ident in BUILD_PARTS:
+        part = BUILD_PARTS[ident]
+        return part["name"], part["price"]
+    if kind == "tool" and ident in TOOLS:
+        return TOOLS[ident]["name"], TOOLS[ident]["price"]
+    if kind == "upgrade" and ident in UPGRADES:
+        return UPGRADES[ident]["name"], UPGRADES[ident]["price"]
+    return action, 0
+
+
 @dataclass
 class GameState:
     money: int = START_MONEY
@@ -392,16 +637,28 @@ class GameState:
     completed: dict = field(default_factory=dict)
     deliveries: int = 0
     upgrades: list = field(default_factory=list)      # kupione ulepszenia auta
-    owned_cars: list = field(default_factory=lambda: ["volt"])
-    current_car: str = "volt"
+    owned_cars: list = field(default_factory=lambda: ["grat"])  # start: stary grat
+    current_car: str = "grat"
+    fuel_liters: float = 12.0       # benzyna w gracie (bak 35 l)
+    battery_pct: float = 85.0       # bateria elektryka w %
+    energy_used_kwh: float = 0.0    # zużycie energii elektryka (statystyka)
+    start_attempts: int = 0         # próby odpalenia grata (rozrusznik)
+    conversion_id: str | None = None   # przeróbka z katalogu (100+ opcji)
+    contracts_done: int = 0            # kontrakty bez końca
+    contract: dict | None = None       # aktualne losowe zlecenie
+    build_parts: list = field(default_factory=list)   # części kupione do budowy
+    build_done: list = field(default_factory=list)    # zamontowane etapy budowy
+    build_engine: str = ""             # silnik auta od zera (benzyna/elektryczny)
+    wanted_level: int = 0              # poziom poszukiwania po kradzieży
+    stolen_value: int = 0              # wartość ukradzionej części (komornik)
     fine_debt: int = 0        # niezapłacona część mandatów (kasa nie schodzi poniżej 0)
     tickets: int = 0          # ile mandatów dostałeś
     stuck_kind: str | None = None   # "snieg" | "bloto" | None
     dig_progress: int = 0
     neighbour_jobs_done: int = 0
-    car_color: str = "czerwony"     # aktualny lakier auta
+    car_color: str = "szary"        # grat: wypłowiały szary lakier
     car_colors: dict = field(default_factory=dict)  # lakier każdego posiadanego auta
-    car_dirty: bool = False         # auto brudne (np. po zakopaniu w błocie/śniegu)
+    car_dirty: bool = True          # grat na starcie jest brudny
     sold_to_neighbours: list = field(default_factory=list)  # indeksy sąsiadów, którzy już kupili
     cars_sold: int = 0
     dirt_resistance: int = 0        # wosk z myjni premium: auto dłużej czyste
@@ -711,8 +968,148 @@ class GameState:
             grip *= 2.0
         if self.installed_part == "teren":   # opony terenowe z zadania też pomagają
             grip *= 1.8
+        if "naprawa_silnika" in self.upgrades and self.current_car == "grat":
+            accel += 2
+            max_speed += 2
+        if self.energy_pct() < LOW_ENERGY_PCT:   # niska bateria/paliwo
+            accel *= 0.55
         return {"max_speed": max_speed, "accel": accel, "grip": grip,
                 "max_kmh": round(max_speed * 3.6)}
+
+    # ---------------------------------------------------------- energia auta
+    @property
+    def is_electric(self) -> bool:
+        if self.current_car == "custom":
+            return self.build_engine == "silnik_elektryczny"
+        return bool(CARS.get(self.current_car, {}).get("electric"))
+
+    def energy_pct(self) -> float:
+        """Poziom energii w %: bateria elektryka albo paliwo grata."""
+        if self.is_electric:
+            return max(0.0, min(100.0, self.battery_pct))
+        tank = CARS[self.current_car].get("tank_liters", 35)
+        return max(0.0, min(100.0, self.fuel_liters / tank * 100))
+
+    def range_km(self) -> int:
+        """Zasięg: elektryk z baterii, grat z paliwa (ok. 12 km z litra)."""
+        if self.is_electric:
+            full = CARS[self.current_car].get("range_km", 400)
+            return round(full * self.battery_pct / 100)
+        return round(self.fuel_liters * 12)
+
+    def drive_energy(self, distance_m: float, speed_kmh: float,
+                     braking: bool = False) -> str | None:
+        """Zużycie podczas jazdy. Elektryk: bateria schodzi, przy hamowaniu
+        rekuperacja oddaje trochę energii. Grat: paliwo schodzi szybciej
+        przy dużej prędkości. Zwraca komunikat przy niskim poziomie / 0."""
+        if distance_m <= 0:
+            return None
+        before = self.energy_pct()
+        if self.is_electric:
+            used_pct = distance_m * 0.0012 * (1 + max(0.0, speed_kmh - 50) / 90)
+            if braking:      # rekuperacja: hamowanie ładuje baterię
+                used_pct -= distance_m * 0.0010
+            self.battery_pct = max(0.0, min(100.0, self.battery_pct - used_pct))
+            kwh = CARS[self.current_car].get("battery_kwh", 60)
+            self.energy_used_kwh += max(0.0, used_pct) / 100 * kwh
+        else:
+            liters = distance_m * 0.00045 * (1 + max(0.0, speed_kmh - 50) / 60)
+            self.fuel_liters = max(0.0, self.fuel_liters - liters)
+        after = self.energy_pct()
+        if after <= 0 < before:
+            return ("Bateria pusta! Auto staje. Wezwij pomoc drogową (H) "
+                    "albo doładuj awaryjnie." if self.is_electric else
+                    "Skończyło się paliwo! Auto staje. Wezwij pomoc "
+                    "drogową (H) z kanistrem.")
+        if after < LOW_ENERGY_PCT <= before:
+            return (f"Niska bateria ({after:.0f}%, zasięg {self.range_km()} km) "
+                    "— jedź na ładowarkę, auto słabiej przyspiesza!"
+                    if self.is_electric else
+                    f"Mało paliwa ({self.fuel_liters:.0f} l) — jedź na stację "
+                    "benzynową, auto słabiej przyspiesza!")
+        return None
+
+    def refuel(self, liters: float, payment: str = "karta") -> tuple[bool, str]:
+        """Tankowanie grata pistoletem na stacji: 6,50 zł/l, karta/gotówka."""
+        if self.is_electric:
+            return False, "To elektryk — tankowanie nie działa, jedź na ładowarkę!"
+        if payment not in ("karta", "gotowka"):
+            return False, "Płatność tylko kartą albo gotówką."
+        tank = CARS[self.current_car].get("tank_liters", 35)
+        liters = min(liters, tank - self.fuel_liters)
+        if liters <= 0.05:
+            return False, "Bak jest pełny!"
+        cost = round(liters * FUEL_PRICE_PER_LITER)
+        if self.money < cost:
+            liters = self.money / FUEL_PRICE_PER_LITER
+            cost = round(liters * FUEL_PRICE_PER_LITER)
+            if liters <= 0.05:
+                return False, "Nie masz kasy na paliwo (6,50 zł za litr)."
+        self.money -= cost
+        self.fuel_liters += liters
+        pay = ("Płatność kartą zaakceptowana!" if payment == "karta"
+               else "Zapłacono gotówką.")
+        return True, (f"Zatankowano {liters:.0f} l benzyny za {cost} zł "
+                      f"(6,50 zł/l). {pay} W baku: {self.fuel_liters:.0f} l.")
+
+    def charge_battery(self, kwh: float,
+                       payment: str = "karta") -> tuple[bool, str]:
+        """Ładowanie elektryka na ładowarce: 1,80 zł/kWh, karta/gotówka."""
+        if not self.is_electric:
+            return False, "Grat jest na benzynę — jedź na stację benzynową!"
+        if payment not in ("karta", "gotowka"):
+            return False, "Płatność tylko kartą albo gotówką."
+        capacity = CARS[self.current_car].get("battery_kwh", 60)
+        kwh = min(kwh, capacity * (100 - self.battery_pct) / 100)
+        if kwh <= 0.05:
+            return False, "Bateria jest pełna (100%)!"
+        cost = round(kwh * CHARGE_PRICE_PER_KWH)
+        if self.money < cost:
+            kwh = self.money / CHARGE_PRICE_PER_KWH
+            cost = round(kwh * CHARGE_PRICE_PER_KWH)
+            if kwh <= 0.05:
+                return False, "Nie masz kasy na ładowanie (1,80 zł/kWh)."
+        self.money -= cost
+        self.battery_pct = min(100.0, self.battery_pct + kwh / capacity * 100)
+        pay = ("Płatność kartą zaakceptowana!" if payment == "karta"
+               else "Zapłacono gotówką.")
+        return True, (f"Naładowano {kwh:.0f} kWh za {cost} zł (1,80 zł/kWh). "
+                      f"{pay} Bateria: {self.battery_pct:.0f}%, "
+                      f"zasięg {self.range_km()} km.")
+
+    def emergency_energy(self) -> tuple[bool, str]:
+        """Pomoc drogowa przy pustej baterii / braku paliwa (H)."""
+        cost = ROADSIDE_HELP_PRICE
+        if self.money < cost:
+            return False, f"Pomoc drogowa kosztuje {cost} zł — brakuje kasy."
+        self.money -= cost
+        if self.is_electric:
+            self.battery_pct = max(self.battery_pct, 25.0)
+            return True, (f"Pomoc drogowa doładowała baterię do "
+                          f"{self.battery_pct:.0f}% (-{cost} zł). "
+                          "Jedź prosto na ładowarkę!")
+        self.fuel_liters = max(self.fuel_liters, 8.0)
+        return True, (f"Pomoc drogowa przywiozła kanister: +8 l paliwa "
+                      f"(-{cost} zł). Jedź na stację benzynową!")
+
+    def try_start_engine(self, rng: random.Random | None = None) -> tuple[bool, str]:
+        """Odpalanie przyciskiem START (I). Elektryk: od razu i cicho.
+        Grat: czasem nie odpala za pierwszym razem (rozrusznik kręci),
+        po naprawie silnika odpala zawsze. Bez energii nie odpali."""
+        if self.energy_pct() <= 0:
+            return False, ("Bateria pusta — naładuj auto!" if self.is_electric
+                           else "Brak paliwa — zatankuj grata!")
+        if self.is_electric:
+            return True, "Elektryk gotowy do jazdy. Cicho jak myszka!"
+        self.start_attempts += 1
+        if "naprawa_silnika" in self.upgrades:
+            return True, "Silnik grata odpalił od razu. Naprawa działa!"
+        chance = 0.55 if self.start_attempts == 1 else 0.9
+        if (rng or random).random() < chance:
+            return True, "Grat odpalił! Silnik głośno warczy i dymi z wydechu."
+        return False, ("Rozrusznik kręci: wr-wr-wr... Grat nie odpalił! "
+                       "Spróbuj jeszcze raz (I). Naprawa silnika w sklepie "
+                       "pomoże.")
 
     def buy_upgrade(self, upgrade_id: str) -> tuple[bool, str]:
         if upgrade_id not in UPGRADES:
@@ -727,10 +1124,247 @@ class GameState:
         self.upgrades.append(upgrade_id)
         return True, f"Kupiono ulepszenie: {up['name']} — {up['desc']}."
 
+    # ---------------------------------------------------------- przeróbki (katalog)
+    def buy_conversion(self, conversion_id: str) -> tuple[bool, str]:
+        """Kup i zamontuj przeróbkę z katalogu (montaż etapami w grze).
+        Potem wybór gracza: pracować nią (J) albo sprzedać auto drożej."""
+        conv = CONVERSIONS.get(conversion_id)
+        if not conv:
+            return False, "Nie ma takiej przeróbki w katalogu."
+        if conv["car"] != self.current_car:
+            return False, (f"Ta przeróbka jest na auto {CARS[conv['car']]['name']}, "
+                           f"a jedziesz autem {CARS[self.current_car]['name']}.")
+        if self.level < conv["level"]:
+            return False, f"Przeróbka wymaga poziomu {conv['level']} (masz {self.level})."
+        missing = [TOOLS[t]["name"] for t in conv["tools"] if t not in self.tools]
+        if missing:
+            return False, "Brakuje narzędzi: " + ", ".join(missing) + "."
+        if self.money < conv["price"]:
+            return False, f"Brakuje kasy na przeróbkę ({conv['price']} zł)."
+        self.money -= conv["price"]
+        self.conversion_id = conversion_id
+        leveled = self.add_xp(40)
+        msg = (f"Zamontowano przeróbkę: {conv['name']}! Teraz możesz nią "
+               f"pracować ({conv['job']}, J = +{conv['job_pay']} zł) albo "
+               f"sprzedać auto drożej (+{conv['value_bonus']} zł do ceny).")
+        if leveled:
+            msg += f" Awans na poziom {self.level}!"
+        return True, msg
+
+    def conversion_job(self) -> tuple[bool, str]:
+        """Praca przeróbką: taksówka wozi pasażerów, laweta holuje itd."""
+        conv = CONVERSIONS.get(self.conversion_id or "")
+        if not conv:
+            return False, ("Nie masz przeróbki. Kup ją w sklepie w katalogu "
+                           "przeróbek (ponad 100 opcji), żeby nią zarabiać.")
+        pay = conv["job_pay"]
+        self.money += pay
+        leveled = self.add_xp(30)
+        msg = f"Praca przeróbką ({conv['job']}): +{pay} zł!"
+        if leveled:
+            msg += f" Awans na poziom {self.level}!"
+        return True, msg
+
+    # ---------------------------------------------------------- kontrakty bez końca
+    def current_contract(self, rng: random.Random | None = None) -> dict:
+        if not self.contract:
+            self.contract = generate_contract(self.level, self.contracts_done, rng)
+        return self.contract
+
+    def complete_contract(self, rng: random.Random | None = None) -> tuple[bool, str]:
+        """Ukończ kontrakt — od razu generuje się nowy, gra się nie kończy."""
+        contract = self.current_contract(rng)
+        self.money += contract["pay"]
+        self.contracts_done += 1
+        leveled = self.add_xp(contract["xp"])
+        self.contract = generate_contract(self.level, self.contracts_done, rng)
+        msg = (f"Kontrakt zrobiony: {contract['name']} (+{contract['pay']} zł)! "
+               f"Nowy kontrakt: {self.contract['name']} "
+               f"({self.contract['pay']} zł). Kontrakty nigdy się nie kończą!")
+        if leveled:
+            msg += f" Awans na poziom {self.level}!"
+        return True, msg
+
+    # ---------------------------------------------------------- budowa auta od zera
+    def buy_build_part(self, part_id: str) -> tuple[bool, str]:
+        part = BUILD_PARTS.get(part_id)
+        if not part:
+            return False, "Nie ma takiej części."
+        if part_id in self.build_parts:
+            return False, f"Masz już część: {part['name']}."
+        # jedna karoseria i jeden silnik
+        for owned in self.build_parts:
+            if BUILD_PARTS[owned]["stage"] == part["stage"] and \
+                    part["stage"] in ("karoseria", "silnik"):
+                return False, (f"Masz już {BUILD_PARTS[owned]['name']} — "
+                               "jeden taki element wystarczy.")
+        if self.level < part["level"]:
+            return False, f"Część wymaga poziomu {part['level']} (masz {self.level})."
+        if self.money < part["price"]:
+            return False, f"Brakuje kasy na {part['name']} ({part['price']} zł)."
+        self.money -= part["price"]
+        self.build_parts.append(part_id)
+        if part["stage"] == "silnik":
+            self.build_engine = part_id
+        return True, (f"Kupiono część: {part['name']}. Montaż w garażu "
+                      "etapami narzędziami (E przy aucie w budowie).")
+
+    def next_build_stage(self) -> str | None:
+        for stage in BUILD_STAGES:
+            if stage not in self.build_done:
+                return stage
+        return None
+
+    def assemble_build_stage(self) -> tuple[bool, str]:
+        """Zamontuj kolejny etap budowy (narzędzia wymagane). Po ostatnim
+        etapie auto jest gotowe: test odpalenia i jazdy, można jeździć,
+        przerabiać, pracować i sprzedać drożej."""
+        stage = self.next_build_stage()
+        if stage is None:
+            return False, "Auto od zera jest już zbudowane!"
+        part_id = next((pid for pid in self.build_parts
+                        if BUILD_PARTS[pid]["stage"] == stage), None)
+        if not part_id:
+            names = [BUILD_PARTS[p]["name"] for p in BUILD_PARTS
+                     if BUILD_PARTS[p]["stage"] == stage]
+            return False, (f"Brakuje części na etap {BUILD_STAGE_NAMES[stage]}. "
+                           "Kup w sklepie: " + " albo ".join(names) + ".")
+        part = BUILD_PARTS[part_id]
+        missing = [TOOLS[t]["name"] for t in part["tools"] if t not in self.tools]
+        if missing:
+            return False, "Brakuje narzędzi do montażu: " + ", ".join(missing) + "."
+        self.build_done.append(stage)
+        leveled = self.add_xp(35)
+        if self.next_build_stage() is None:
+            if "custom" not in self.owned_cars:
+                self.owned_cars.append("custom")
+            self.car_colors.setdefault("custom", "zielony")
+            if self.build_engine == "silnik_elektryczny":
+                self.battery_pct = max(self.battery_pct, 80.0)
+            else:
+                self.fuel_liters = max(self.fuel_liters, 20.0)
+            msg = ("AUTO ZBUDOWANE OD ZERA! Test odpalenia: silnik działa! "
+                   "W garażu naciśnij C, żeby wsiąść do swojego auta. "
+                   "Możesz je przerabiać, pracować nim i sprzedać drożej.")
+        else:
+            msg = (f"Zamontowano: {BUILD_STAGE_NAMES[stage]} "
+                   f"({len(self.build_done)}/{len(BUILD_STAGES)} etapów). "
+                   f"Następny etap: {BUILD_STAGE_NAMES[self.next_build_stage()]}.")
+        if leveled:
+            msg += f" Awans na poziom {self.level}!"
+        return True, msg
+
+
+    # ---------------------------------------------------------- sklep i kradzież
+    def grant_shelf_item(self, action: str) -> tuple[bool, str]:
+        """Część z półki po zapłaceniu przy kasie ląduje w ekwipunku/garażu."""
+        kind, _, ident = action.partition(":")
+        if kind == "buildpart":
+            if ident in self.build_parts:
+                return False, "Masz już tę część w garażu."
+            self.build_parts.append(ident)
+            if BUILD_PARTS[ident]["stage"] == "silnik":
+                self.build_engine = ident
+            return True, f"Część w garażu: {BUILD_PARTS[ident]['name']}."
+        if kind == "tool":
+            if ident in self.tools:
+                return False, "Masz już to narzędzie."
+            self.tools.append(ident)
+            return True, f"Narzędzie w ekwipunku: {TOOLS[ident]['name']}."
+        if kind == "upgrade":
+            if ident in self.upgrades:
+                return False, "Masz już to ulepszenie."
+            self.upgrades.append(ident)
+            return True, f"Ulepszenie zamontowane: {UPGRADES[ident]['name']}."
+        return False, "Nieznana część."
+
+    def pay_at_checkout(self, action: str, payment: str = "karta") -> tuple[bool, str]:
+        """Kasa w sklepie: płatność kartą albo gotówką za część z półki."""
+        if payment not in ("karta", "gotowka"):
+            return False, "Płatność tylko kartą albo gotówką."
+        name, price = shelf_item_info(action)
+        if self.money < price:
+            return False, (f"Kasjer: brakuje kasy na {name} ({price} zł). "
+                           "Odłóż część na półkę albo dorób kasę.")
+        ok, msg = self.grant_shelf_item(action)
+        if not ok:
+            return False, msg
+        self.money -= price
+        pay = ("Płatność kartą zaakceptowana!" if payment == "karta"
+               else "Zapłacono gotówką.")
+        return True, f"Kasjer: {pay} {msg} Dziękujemy za zakupy!"
+
+    def steal_item(self, action: str) -> tuple[bool, str]:
+        """Wyjście ze sklepu z częścią bez płacenia: alarm i policja.
+        Część zostaje u gracza, ale rośnie poziom poszukiwania."""
+        name, price = shelf_item_info(action)
+        ok, msg = self.grant_shelf_item(action)
+        if not ok:
+            return False, msg
+        self.stolen_value += price
+        self.wanted_level = min(5, self.wanted_level + 1)
+        return True, (f"ALARM! Ukradłeś: {name} ({price} zł) bez płacenia! "
+                      "Policja cię ściga radiowozem! Jak cię złapie, przyjdzie "
+                      "KOMORNIK i zabierze cenne rzeczy. Uciekaj i zgub policję!")
+
+    def bailiff_seizure(self) -> tuple[bool, str]:
+        """Policja złapała złodzieja: NIE ma więzienia — przychodzi komornik
+        i zabiera kasę, narzędzia i części o wartości kradzieży + kara."""
+        if self.stolen_value <= 0:
+            return False, "Komornik nie ma czego zabrać."
+        penalty = round(self.stolen_value * 0.5) + 200
+        due = self.stolen_value + penalty
+        taken = []
+        cash = min(self.money, due)
+        if cash:
+            self.money -= cash
+            due -= cash
+            taken.append(f"kasa {cash} zł")
+        # narzędzia od najdroższych (poza podstawowymi, żeby gra działała)
+        for tool in sorted([t for t in self.tools if t not in BASIC_TOOLS],
+                           key=lambda t: -TOOLS[t]["price"]):
+            if due <= 0:
+                break
+            self.tools.remove(tool)
+            due -= TOOLS[tool]["price"]
+            taken.append(f"narzędzie: {TOOLS[tool]['name']}")
+        for part in list(reversed(self.build_parts)):
+            if due <= 0:
+                break
+            if BUILD_PARTS[part]["stage"] in self.build_done:
+                continue
+            self.build_parts.remove(part)
+            due -= BUILD_PARTS[part]["price"]
+            taken.append(f"część: {BUILD_PARTS[part]['name']}")
+        if due > 0:
+            self.fine_debt += due
+            taken.append(f"dług {due} zł do zapłaty")
+        self.stolen_value = 0
+        self.wanted_level = 0
+        return True, ("Policja cię złapała! Nie ma więzienia — przyszedł "
+                      "KOMORNIK i zabrał: " + ", ".join(taken) +
+                      f" (wartość kradzieży + kara {penalty} zł). "
+                      "Następnym razem zapłać przy kasie!")
+
+    def escape_police(self) -> tuple[bool, str]:
+        """Zgubiłeś policję: część zostaje, ale poszukiwanie rośnie
+        i następnym razem policja jest szybsza."""
+        if self.stolen_value <= 0:
+            return False, "Nikt cię nie ściga."
+        self.wanted_level = min(5, self.wanted_level + 1)
+        return True, (f"Udało się zgubić policję! Ukradziona część zostaje, "
+                      f"ale poziom poszukiwania rośnie do {self.wanted_level} "
+                      "i następnym razem policja będzie szybsza. Komornik "
+                      "nadal może przyjść, jak cię złapią!")
+
     def buy_car(self, car_id: str) -> tuple[bool, str]:
         if car_id not in CARS:
             return False, "Nie ma takiego auta."
         car = CARS[car_id]
+        if car_id == "grat":
+            return False, "Grat to twoje auto startowe — lepsze auta kupisz w sklepie."
+        if car_id == "custom":
+            return False, "Auto od zera budujesz sam z części w garażu!"
         if car_id in self.owned_cars:
             return False, f"Masz już auto: {car['name']}."
         if self.money < car["price"]:
@@ -738,6 +1372,8 @@ class GameState:
                            "Dorób u sąsiadów, na zadaniach i dostawach.")
         self.money -= car["price"]
         self.owned_cars.append(car_id)
+        if car.get("electric"):
+            self.battery_pct = max(self.battery_pct, 80.0)
         return True, (f"Kupiono auto: {car['name']}! W garażu naciśnij C, "
                       "żeby się na nie przesiąść.")
 
@@ -962,7 +1598,7 @@ class GameState:
 
     def car_level(self) -> int:
         """Poziom auta: lepszy model + ulepszenia + zamontowana część."""
-        base = {"volt": 1, "pickup": 2, "gt": 3}.get(self.current_car, 1)
+        base = {"grat": 1, "volt": 2, "pickup": 3, "gt": 4}.get(self.current_car, 1)
         return base + len(self.upgrades) + (1 if self.installed_part else 0)
 
     def car_value(self, neighbour_id: int | None = None) -> int:
@@ -971,12 +1607,14 @@ class GameState:
         price += sum(UPGRADE_VALUE.get(u, 0) for u in self.upgrades)
         if self.installed_part:
             price += TASKS[self.installed_part]["part_price"]
+        if self.conversion_id in CONVERSIONS:
+            price += CONVERSIONS[self.conversion_id]["value_bonus"]
         if not self.car_dirty:
             price += CLEAN_BONUS
         if neighbour_id is not None:
             pref = self.neighbour_preferences(neighbour_id)
             if pref and self.car_color == pref["color"]:
-                price += COLOR_MATCH_BONUS
+                price += COLOR_MATCH_BONUS.get(self.current_car, 500)
         return price
 
     def inspect_car(self, neighbour_id: int) -> dict:
@@ -1057,7 +1695,7 @@ class GameState:
     def sell_car_to_neighbour(self, neighbour_id: int) -> tuple[bool, str]:
         """Sprzedaż auta sąsiadowi — tylko gdy oględziny wypadną dobrze.
         Po sprzedaży gracz nigdy nie zostaje bez auta: jeśli nie ma innego,
-        dostaje podstawowe auto zastępcze Volt S."""
+        dostaje taniego grata zastępczego."""
         pref = self.neighbour_preferences(neighbour_id)
         if not pref:
             return False, "Nie ma takiego sąsiada."
@@ -1085,13 +1723,15 @@ class GameState:
             replacement = (f"Zostaje ci auto: {CARS[self.current_car]['name']} "
                            f"(kolor {CAR_COLORS[self.car_color]['name']}).")
         else:
-            self.owned_cars = ["volt"]
-            self.current_car = "volt"
-            self.car_color = "czerwony"
-            self.car_colors = {"volt": "czerwony"}
-            replacement = ("Nie zostajesz bez auta: dostajesz podstawowe auto "
-                           "zastępcze Volt S (czerwone). Lepsze kupisz w sklepie.")
-        self.car_dirty = False
+            self.owned_cars = ["grat"]
+            self.current_car = "grat"
+            self.car_color = "szary"
+            self.car_colors = {"grat": "szary"}
+            self.fuel_liters = max(self.fuel_liters, 8.0)
+            replacement = ("Nie zostajesz bez auta: kupujesz kolejnego taniego "
+                           "grata zastępczego. Lepsze auto (np. Teslo Model 3) "
+                           "kupisz w sklepie, jak uzbierasz kasę.")
+        self.car_dirty = self.current_car == "grat"
         msg = (f"Sprzedane! {pref['name']} kupił {sold_name} za {price} zł. "
                f"{replacement}")
         if leveled:
@@ -1290,10 +1930,10 @@ def run_self_test() -> int:
     ok, msg = s4.repaint("zolty"); assert ok, msg
     s4.installed_part = "neon"
     info = s4.inspect_car(1)
-    assert info["will_buy"] and info["price"] == 7800, info
+    assert info["will_buy"] and info["price"] == 2000, info  # grat tani
     ok, msg = s4.sell_car_to_neighbour(1); assert ok, msg
-    assert s4.money == 5000 - CAR_WASH_PREMIUM_PRICE - REPAINT_PRICE + 7800
-    assert s4.owned_cars == ["volt"] and s4.current_car == "volt"  # auto zastępcze
+    assert s4.money == 5000 - CAR_WASH_PREMIUM_PRICE - REPAINT_PRICE + 2000
+    assert s4.owned_cars == ["grat"] and s4.current_car == "grat"  # grat zastępczy
     assert s4.sold_to_neighbours == [1] and s4.installed_part is None
     ok, msg = s4.sell_car_to_neighbour(1)  # ten sam sąsiad drugi raz nie kupi
     assert not ok and "już kupił" in msg, msg
@@ -1381,10 +2021,54 @@ def run_self_test() -> int:
     assert b.loan_overdue_days >= 1
     ok, msg = b.repay_loan()                           # spłata całości
     assert ok and not b.has_loan, msg
+    # --- grat na start, biegi P R N D, paliwo/bateria, katalog, budowa od zera
+    g = GameState()
+    assert g.current_car == "grat" and not g.is_electric and g.car_dirty
+    assert shift_gear("P", "D", 0)[1] == "D"
+    assert not shift_gear("D", "P", 60)[0]
+    assert gear_allows_drive("D", True, True)
+    assert not gear_allows_drive("N", True, True)
+    assert not gear_allows_drive("D", True, False)
+    ok, msg = g.refuel(10, "karta"); assert ok and "kartą" in msg, msg
+    ev = GameState(money=5000, owned_cars=["volt"], current_car="volt",
+                   battery_pct=40)
+    assert ev.is_electric
+    ok, msg = ev.charge_battery(20, "karta"); assert ok, msg
+    assert len(CONVERSIONS) >= 100
+    assert len({c["name"] for c in CONVERSIONS.values()}) == len(CONVERSIONS)
+    assert all(c["price"] > 0 and c["job_pay"] > 0 for c in CONVERSIONS.values())
+    rich = GameState(money=100000, level=10, tools=list(TOOLS))
+    conv = next(c for c in CONVERSIONS.values()
+                if c["car"] == "grat" and c["type"] == "Taksówka")
+    ok, msg = rich.buy_conversion(conv["id"]); assert ok, msg
+    ok, msg = rich.conversion_job(); assert ok, msg
+    for i in range(5):
+        ok, msg = rich.complete_contract(random.Random(i)); assert ok, msg
+        assert rich.contract is not None      # kontrakty bez końca
+    for pid in ("karoseria_sedan", "silnik_benzyna_mocny", "skrzynia_automat",
+                "kola_felgi_opony", "hamulce", "zawieszenie", "wnetrze",
+                "swiatla", "szyby", "wydech", "akumulator", "chlodnica"):
+        ok, msg = rich.buy_build_part(pid); assert ok, msg
+    for _stage in BUILD_STAGES:
+        ok, msg = rich.assemble_build_stage(); assert ok, msg
+    assert "custom" in rich.owned_cars
+    # --- mega sklep: działy, kasa, kradzież, komornik, ucieczka
+    assert len(SHOP_DEPARTMENTS) == 8 and len(SHOP_SHELF_ITEMS) >= 16
+    shopper = GameState(money=3000, tools=["wiertarka"])
+    ok, msg = shopper.pay_at_checkout("tool:mlotek", "karta"); assert ok, msg
+    ok, msg = shopper.steal_item("buildpart:silnik_benzyna_mocny")
+    assert ok and "ALARM" in msg and shopper.wanted_level == 1, msg
+    ok, msg = shopper.bailiff_seizure()
+    assert ok and "KOMORNIK" in msg and shopper.stolen_value == 0, msg
+    ok, msg = shopper.steal_item("tool:tester"); assert ok, msg
+    ok, msg = shopper.escape_police()
+    assert ok and shopper.wanted_level == 2 and "tester" in shopper.tools, msg
     print("CarEdit self-test OK: kamera FPP (V/F5), samouczek, sklep, narzędzia, montaż, praca, "
           "sprzedaż części i auta sąsiadowi, myjnia z płatnością kartą, "
           "lakierowanie, śnieg/błoto i łopaty, policja i mandaty, "
-          "sąsiedzi: pukanie, dialog (auto/praca/darowizna), bank i pożyczka, "
+          "sąsiedzi: pukanie, dialog (auto/praca/darowizna), bank-budynek i pożyczka, "
+          "grat na start, biegi P R N D, paliwo i bateria, katalog 100+ przeróbek, "
+          "kontrakty bez końca, budowa auta od zera, mega sklep i komornik, "
           f"ulepszenia i auto, zapis. Kasa={s.money} zł, poziom={s.level}, "
           f"narzędzi={len(s.tools)}, mandatów={s.tickets}, "
           f"prac u sąsiadów={s.neighbour_jobs_done}")

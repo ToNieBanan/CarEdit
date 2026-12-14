@@ -110,6 +110,111 @@ def sign(name, text, bg, fg=(255, 255, 255)):
     img.save(ASSETS / name)
 
 
+def poster_loan():
+    """Plakat pożyczki na ścianie banku."""
+    img = Image.new("RGB", (512, 768), (18, 70, 52))
+    d = ImageDraw.Draw(img)
+    d.rectangle([14, 14, 498, 754], outline=(255, 215, 90), width=10)
+    for text, y, size, fill in (
+            ("POŻYCZKA", 70, 84, (255, 215, 90)),
+            ("1000 - 5000 zł", 210, 62, (255, 255, 255)),
+            ("rata co dzień", 340, 52, (220, 245, 230)),
+            ("termin 7 dni", 430, 52, (220, 245, 230)),
+            ("oprocentowanie", 540, 46, (220, 245, 230)),
+            ("tylko 10%", 610, 64, (255, 215, 90))):
+        f = font(size)
+        box = d.textbbox((0, 0), text, font=f)
+        d.text(((512 - box[2]) / 2, y), text, font=f, fill=fill)
+    img.save(ASSETS / "poster_loan.png")
+
+
+def dial(name, title, labels, unit, red_from=None):
+    """Tarcza zegara kokpitu elektryka (prędkościomierz / moc baterii)."""
+    import math
+    img = Image.new("RGB", (512, 512), (16, 18, 24))
+    d = ImageDraw.Draw(img)
+    d.ellipse([18, 18, 494, 494], fill=(28, 32, 42), outline=(150, 160, 175), width=8)
+    d.ellipse([52, 52, 460, 460], fill=(12, 14, 20), outline=(70, 80, 96), width=4)
+    n = len(labels) - 1
+    for i in range(n * 5 + 1):                    # kreski co 1/5 podziałki
+        frac = i / (n * 5)
+        ang = math.radians(225 - frac * 270)      # 0 na dole-lewo, max dole-prawo
+        major = i % 5 == 0
+        r1, r2 = (176 if major else 192), 212
+        col = (255, 70, 60) if red_from is not None and frac >= red_from \
+            else (240, 244, 250)
+        d.line([256 + r1 * math.cos(ang), 256 - r1 * math.sin(ang),
+                256 + r2 * math.cos(ang), 256 - r2 * math.sin(ang)],
+               fill=col, width=7 if major else 3)
+    f = font(52)
+    for i, label in enumerate(labels):
+        frac = i / n
+        ang = math.radians(225 - frac * 270)
+        x, y = 256 + 138 * math.cos(ang), 256 - 138 * math.sin(ang)
+        box = d.textbbox((0, 0), label, font=f)
+        d.text((x - box[2] / 2, y - box[3] / 2), label, font=f,
+               fill=(255, 90, 80) if red_from is not None and frac >= red_from
+               else (245, 248, 252))
+    f = font(44)
+    box = d.textbbox((0, 0), title, font=f)
+    d.text(((512 - box[2]) / 2, 322), title, font=f, fill=(120, 220, 160))
+    f = font(40)
+    box = d.textbbox((0, 0), unit, font=f)
+    d.text(((512 - box[2]) / 2, 378), unit, font=f, fill=(170, 185, 205))
+    img.save(ASSETS / name)
+
+
+def screen_map():
+    """Ekran środkowy elektryka: mapa miasta, trasa i bateria."""
+    img = Image.new("RGB", (640, 420), (18, 34, 48))
+    d = ImageDraw.Draw(img)
+    for x in range(0, 641, 80):
+        d.line([x, 0, x, 420], fill=(34, 58, 78), width=3)
+    for y in range(0, 421, 70):
+        d.line([0, y, 640, y], fill=(34, 58, 78), width=3)
+    d.rectangle([0, 188, 640, 238], fill=(52, 58, 66))          # główna droga
+    d.rectangle([430, 0, 472, 420], fill=(52, 58, 66))
+    for x in range(10, 640, 64):
+        d.rectangle([x, 208, x + 34, 216], fill=(245, 245, 240))
+    d.line([(60, 360), (220, 213), (451, 213), (560, 90)],
+           fill=(60, 220, 140), width=12)                       # trasa
+    d.polygon([(300, 250), (336, 196), (372, 250), (336, 232)],
+              fill=(255, 215, 90), outline=(20, 24, 30))        # strzałka auta
+    d.ellipse([536, 62, 586, 112], fill=(255, 80, 70), outline=(255, 255, 255), width=5)
+    f = font(44)
+    d.text((24, 18), "MAPA", font=f, fill=(255, 255, 255))
+    d.rectangle([24, 344, 250, 398], outline=(90, 220, 150), width=5)
+    d.rectangle([32, 352, 196, 390], fill=(70, 210, 120))       # pasek baterii
+    d.text((262, 344), "BATERIA", font=font(38), fill=(160, 240, 190))
+    img.save(ASSETS / "screen_map.png")
+
+
+def mirror():
+    img = Image.new("RGB", (512, 256), (150, 195, 225))
+    d = ImageDraw.Draw(img)
+    for i in range(256):
+        shade = int(120 + i * 0.45)
+        d.line([0, i, 512, i], fill=(shade - 30, shade + 25, min(255, shade + 70)))
+    d.polygon([(0, 256), (190, 130), (330, 130), (512, 256)], fill=(70, 78, 88))
+    d.line([(256, 130), (256, 256)], fill=(245, 245, 240), width=8)
+    d.rectangle([196, 92, 316, 150], fill=(40, 90, 170))        # auto z tyłu
+    img.save(ASSETS / "mirror.png")
+
+
+def gear_gate():
+    img = Image.new("RGB", (256, 640), (24, 26, 32))
+    d = ImageDraw.Draw(img)
+    d.rounded_rectangle([88, 30, 168, 610], 40, outline=(120, 130, 145), width=8)
+    f = font(92)
+    for i, letter in enumerate("PRND"):
+        y = 52 + i * 148
+        d.ellipse([92, y, 164, y + 72], outline=(90, 100, 115), width=5)
+        box = d.textbbox((0, 0), letter, font=f)
+        d.text((128 - box[2] / 2, y - 8), letter, font=f,
+               fill=(255, 90, 80) if letter == "R" else (245, 248, 252))
+    img.save(ASSETS / "gear_gate.png")
+
+
 def icon():
     img = Image.new("RGB", (512, 512), (18, 24, 38))
     d = ImageDraw.Draw(img)
@@ -169,5 +274,25 @@ if __name__ == "__main__":
     for i, name in enumerate(("Pan Marek", "Pani Zosia", "Pan Tomek", "Pani Ania")):
         sign(f"name_{i}.png", name, (90, 70, 50))
     sign("sign_wash.png", "MYJNIA", (10, 110, 170))
+    sign("sign_bank.png", "BANK", (18, 70, 52), (255, 215, 90))
+    sign("sign_okienko.png", "OKIENKO 1", (18, 70, 52), (255, 215, 90))
+    sign("sign_fuel.png", "STACJA BENZYNOWA", (170, 40, 30))
+    sign("sign_charger.png", "ŁADOWARKA EV", (16, 90, 60), (160, 255, 200))
+    sign("sign_kasa.png", "KASA", (16, 92, 52), (255, 240, 160))
+    for i, dept in enumerate(["SILNIKI", "KOŁA I OPONY", "HAMULCE", "WNĘTRZE",
+                              "NARZĘDZIA", "LAKIERY", "ELEKTRYKA", "KAROSERIE"]):
+        sign(f"sign_dept_{i}.png", dept, (24, 62, 110), (255, 230, 140))
+    poster_loan()
+    dial("dial_speed.png", "PRĘDKOŚĆ",
+         ["0", "50", "100", "150", "200"], "km/h", red_from=0.82)
+    dial("dial_rpm.png", "OBROTY",
+         ["0", "1", "2", "3", "4", "5", "6"], "x1000 obr/min", red_from=0.78)
+    dial("dial_power.png", "MOC / REKUPERACJA",
+         ["-50", "0", "50", "100", "150"], "kW")
+    dial("dial_battery.png", "BATERIA",
+         ["0", "25", "50", "75", "100"], "%")
+    dial("dial_fuel.png", "PALIWO",
+         ["0", "1/4", "1/2", "3/4", "1"], "benzyna")
+    screen_map(); mirror(); gear_gate()
     icon(); sounds()
     print("assets:", sorted(p.name for p in ASSETS.iterdir()))

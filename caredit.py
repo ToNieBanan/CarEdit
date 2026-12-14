@@ -29,20 +29,25 @@ if "--screenshot" in sys.argv:
     i = sys.argv.index("--screenshot")
     SCREENSHOT = sys.argv[i + 1] if i + 1 < len(sys.argv) else "garaz"
 
-from ursina import (AmbientLight, Audio, Button, DirectionalLight, Entity, Mesh,
-                    Sky, Text, Ursina, Vec3, application, camera, color,
-                    held_keys, invoke, mouse, scene, time, window)
+from ursina import (AmbientLight, Audio, Button, DirectionalLight, Entity,
+                    InputField, Mesh, PointLight, Sky, Text, Ursina, Vec3,
+                    application, camera, color, held_keys, invoke, mouse,
+                    scene, time, window)
 
-from game_logic import (BASIC_TOOLS, CAR_COLORS, CAR_WASH_PREMIUM_PRICE,
-                        CAR_WASH_PRICE, CARS, DEFAULT_VIEW, DONATION_COOLDOWN,
-                        HAZARDS, LOAN_AMOUNTS, NEIGHBOUR_JOBS, NEIGHBOUR_PREFS,
-                        NON_INSTALL_TOOLS, REPAINT_PRICE, SPEED_LIMIT_KMH,
-                        TASKS, TOOLS, UPGRADES, VIEW_FPP, VIEW_THIRD,
-                        WORKBENCH_PRICE, WORKBENCH_PRO_PRICE,
+from game_logic import (BASIC_TOOLS, BUILD_PARTS, BUILD_STAGE_NAMES,
+                        BUILD_STAGES, CAR_COLORS, CAR_WASH_PREMIUM_PRICE,
+                        CAR_WASH_PRICE, CARS, CONVERSIONS,
+                        CONVERSION_CATEGORIES, DEFAULT_VIEW, DONATION_COOLDOWN,
+                        HAZARDS, LOAN_AMOUNTS, LOW_ENERGY_PCT, NEIGHBOUR_JOBS,
+                        NEIGHBOUR_PREFS, NON_INSTALL_TOOLS, REPAINT_PRICE, SHOP_DEPARTMENTS, SHOP_SHELF_ITEMS,
+                        SPEED_LIMIT_KMH, TASKS, TOOLS, UPGRADES, VIEW_FPP,
+                        VIEW_THIRD, WORKBENCH_PRICE, WORKBENCH_PRO_PRICE,
                         WORK_ANSWER_COOLDOWN, GameState, NeighbourVisit,
                         ask_donation, ask_neighbour_work, clamp_driver_yaw,
-                        clamp_look_pitch, load_game, loan_limit, loan_offer,
-                        save_game, should_lock_mouse, toggle_view)
+                        clamp_look_pitch, gear_allows_drive, load_game,
+                        loan_limit, loan_offer, save_game, search_conversions,
+                        shelf_item_info,
+                        shift_gear, should_lock_mouse, toggle_view)
 
 VERSION = "1.0"
 BASE = Path(getattr(sys, "_MEIPASS", Path(__file__).parent))
@@ -102,10 +107,13 @@ AmbientLight(color=color.rgb32(95, 105, 125))
 GARAGE = Vec3(-50, 0, -16)
 SHOP = Vec3(55, 0, -10)
 CAR_WASH = Vec3(18, 0, -19)   # myjnia samochodowa
-BANK = Vec3(-26, 0, -19)      # bank: pożyczki (wejście pieszo, F+E)
+BANK = Vec3(-26, 0, -19)      # bank: budynek z drzwiami (wejście pieszo, F+E)
+FUEL_STATION = Vec3(36, 0, -19)   # stacja benzynowa (grat, 6,50 zł/l)
+CHARGER = Vec3(68, 0, -19)        # ładowarka EV (1,80 zł/kWh)
 CHECKPOINTS = [Vec3(-28, 0, 0), Vec3(-2, 0, 2), Vec3(24, 0, -2),
                Vec3(48, 0, 2), Vec3(68, 0, 0)]
-colliders = []  # (x, z, half_w, half_d)
+colliders = []  # (x, z, half_w, half_d) — auto i gracz pieszo
+car_only_colliders = []  # tylko auto (np. próg drzwi banku: pieszo przejdziesz)
 # strefy zakopania: (rodzaj, x, z, promień_x, promień_z) — głęboki śnieg i błoto
 HAZARD_ZONES = [("snieg", -14, 14, 6, 4), ("bloto", 20, -13, 7, 4.5),
                 ("snieg", 66, 13, 7, 5), ("bloto", -33, -13, 5, 4),
@@ -243,7 +251,9 @@ def build_city():
     facades = ["facade1.png", "facade2.png", "facade3.png"]
     spots = []
     for x in range(-72, 82, 17):
-        if abs(x - GARAGE.x) > 14:
+        if abs(x - GARAGE.x) > 14 and abs(x - BANK.x) > 18 \
+                and abs(x - CAR_WASH.x) > 14 and abs(x - FUEL_STATION.x) > 15 \
+                and abs(x - CHARGER.x) > 13 and abs(x - SHOP.x) > 16:
             spots.append((x + random.uniform(-2, 2), -24 - random.uniform(0, 5)))
         if abs(x - SHOP.x) > 15:
             spots.append((x + random.uniform(-2, 2), 24 + random.uniform(0, 5)))
@@ -263,7 +273,9 @@ def build_city():
                    color=color.rgb32(255, 226, 150))
     for x in range(-66, 79, 11):
         z = random.choice([-11.5, 11.5]) + random.uniform(-1, 1)
-        if abs(x - GARAGE.x) < 11 or abs(x - SHOP.x) < 11:
+        if abs(x - GARAGE.x) < 11 or abs(x - SHOP.x) < 11 \
+                or abs(x - FUEL_STATION.x) < 10 or abs(x - CHARGER.x) < 9 \
+                or abs(x - BANK.x) < 11 or abs(x - CAR_WASH.x) < 9:
             continue
         Entity(model=CYLINDER, position=(x, 1.1, z), scale=(0.35, 2.2, 0.35),
                color=color.rgb32(96, 66, 42))
@@ -321,11 +333,24 @@ def build_workbench(gx, gz):
 
 
 def build_shop():
+    """Mega sklep: budynek z halą w środku (półki i działy buduje
+    build_shop_interior). Ściany z kolizjami, wejście przez drzwi."""
     sx, sz = SHOP.x, -20
-    box((sx, 4, sz), (20, 8, 12), texture=asset("facade2.png"),
-        texture_scale=(3, 1.4), collide=True)
+    box((sx, 4, sz - 6), (20, 8, 0.6), texture=asset("facade2.png"),
+        texture_scale=(3, 1.4), collide=True)                    # ściana tylna
+    for dx in (-10, 10):
+        box((sx + dx, 4, sz), (0.6, 8, 12), texture=asset("facade2.png"),
+            texture_scale=(2, 1.4), collide=True)                # ściany boczne
+    for dx in (-7.05, 7.05):                                     # front obok drzwi
+        box((sx + dx, 4, sz + 6), (5.9, 8, 0.6), texture=asset("facade2.png"),
+            texture_scale=(1.2, 1.4), collide=True)
+    box((sx, 6.1, sz + 6), (8.4, 3.8, 0.6), texture=asset("facade2.png"),
+        texture_scale=(1.6, 0.8))                                # pas nad drzwiami
+    car_only_colliders.append((sx, sz + 6, 4.2, 0.4))            # auto nie wjedzie
     box((sx, 8.3, sz), (21, 0.6, 13), col=color.rgb32(52, 96, 70))
-    plane((sx, 2.2, sz + 6.02), (16, 4.2), col=color.rgb32(70, 90, 110), rotation=(0, 0, 0))
+    for dx in (-7.05, 7.05):                                     # witryny
+        plane((sx + dx, 2.2, sz + 6.32), (5.2, 3.6),
+              col=color.rgb32(140, 215, 245), rotation=(0, 180, 0))
     for dx, side in ((-2.1, -1), (2.1, 1)):   # automatyczne drzwi sklepu
         door = box((sx + dx, 2.1, sz + 6.12), (4.0, 4.2, 0.12),
                    col=color.rgb32(140, 215, 245))
@@ -333,7 +358,7 @@ def build_shop():
         shop_doors.append({"e": door, "closed_x": sx + dx, "side": side})
     for dx in (-7.5, -5.2, 5.2, 7.5):
         box((sx + dx, 2.2, sz + 6.1), (0.25, 4.2, 0.1), col=color.dark_gray)
-    plane((sx, 6.6, sz + 6.1), (17, 2.6), texture=asset("sign_shop.png"), rotation=(0, 0, 0))
+    plane((sx, 6.6, sz + 6.35), (17, 2.6), texture=asset("sign_shop.png"), rotation=(0, 180, 0))
     plane((sx, 0.05, SHOP.z), (13, 7), col=color.green, alpha=0.20)  # parking sklepu
     for i in range(4):  # skrzynie z częściami
         box((sx - 8 + i * 1.6, 0.6, sz + 7.6), (1.4, 1.2, 1.4),
@@ -392,43 +417,157 @@ def build_car_wash():
                          "pos": Vec3(mx, 0, mz)})
 
 
-bank_clerk = {}   # pracownik banku za okienkiem + chmurka
+bank_clerk = {}   # pracownik banku za ladą w środku budynku + chmurka
+bank_doors = []   # automatyczne drzwi wejściowe banku (rozsuwane)
 
 
 def build_bank():
-    """Bank: budynek z szyldem BANK, wejście pieszo, okienko z pracownikiem
-    i chmurką. Tu bierzesz i spłacasz pożyczkę (F wysiądź, E okienko)."""
+    """BANK jako prawdziwy budynek (nie budka): ściany, dach, witryny,
+    automatyczne drzwi wejściowe i wnętrze — podłoga, lada z okienkami,
+    pracownik z chmurką, poczekalnia, plakat pożyczki i oświetlenie.
+    Gracz wchodzi pieszo przez drzwi (F wysiądź), w środku E przy ladzie."""
     bx, bz = BANK.x, BANK.z
-    plane((bx, 0.04, bz + 7), (12, 8), texture=asset("concrete.png"),
-          texture_scale=(2, 2))                       # chodnik/parking
-    box((bx, 3.4, bz - 2), (14, 6.8, 6), texture=asset("facade.png"),
-        texture_scale=(3, 1.4), collide=True)         # główna bryła
-    box((bx, 7.1, bz - 2), (15, 0.6, 7), col=color.rgb32(18, 70, 52))
-    plane((bx, 5.15, bz + 5.65), (9, 1.7), texture=asset("sign_bank.png"),
+    front, back = bz + 5.5, bz - 5.5          # fasada od strony drogi (+Z)
+    wall_col = color.rgb32(228, 224, 212)
+    green = color.rgb32(18, 70, 52)
+    dark = color.rgb32(34, 40, 46)
+    glass = color.rgb32(150, 205, 240)
+    # chodnik i parking przed bankiem + podjazd/rampa do drzwi
+    plane((bx, 0.04, bz + 9), (19, 7), texture=asset("concrete.png"),
+          texture_scale=(4, 2))
+    box((bx, 0.07, front + 0.75), (5.2, 0.14, 1.6),
+        col=color.rgb32(120, 124, 128))
+    # podłoga wnętrza (jasne płytki)
+    box((bx, 0.04, bz), (15.6, 0.1, 10.6), col=color.rgb32(206, 210, 214),
+        texture=asset("concrete.png"), texture_scale=(5, 4))
+    # ściany: tylna i boczne (pełne, z kolizją dla auta i gracza pieszo)
+    box((bx, 3.5, back), (16, 7, 0.5), col=wall_col, collide=True)
+    for dx in (-8, 8):
+        box((bx + dx, 3.5, bz), (0.5, 7, 11), col=wall_col, collide=True)
+        # okna na ścianach bocznych (z zewnątrz i ze środka)
+        for dz in (-3.2, 0.4, 3.6):
+            box((bx + dx, 3.4, bz + dz), (0.56, 2.4, 2.2), col=glass, alpha=0.55)
+            box((bx + dx, 3.4, bz + dz), (0.6, 0.14, 2.3), col=dark)
+            box((bx + dx, 4.62, bz + dz), (0.6, 0.14, 2.3), col=dark)
+    # fasada: filary, parapety pod witrynami i pas nad witrynami/drzwiami.
+    # Otwór drzwiowy w środku (szer. 3,8) zostaje wolny — tędy wchodzi gracz.
+    for dx in (-7.6, -2.25, 2.25, 7.6):
+        box((bx + dx, 3.5, front), (0.8, 7, 0.5), col=wall_col, collide=True)
+        box((bx + dx, 3.5, front + 0.3), (0.86, 7, 0.14), col=green)  # pilaster
+    for dx in (-4.9, 4.9):                    # parapet pod witryną
+        box((bx + dx, 0.5, front), (4.6, 1.0, 0.5), col=wall_col, collide=True)
+    box((bx, 5.7, front), (16, 2.6, 0.5), col=wall_col)   # pas fasady nad szybami
+    box((bx, 4.32, front), (16, 0.24, 0.56), col=green)   # gzyms nad witrynami
+    # duże witryny po bokach drzwi (szkło + ramy + szprosy)
+    for dx in (-4.9, 4.9):
+        box((bx + dx, 2.7, front), (4.6, 3.4, 0.1), col=glass, alpha=0.38)
+        for mx in (-1.53, 0, 1.53):
+            box((bx + dx + mx, 2.7, front + 0.06), (0.14, 3.4, 0.08), col=dark)
+        box((bx + dx, 2.7, front + 0.06), (4.6, 0.14, 0.08), col=dark)
+        box((bx + dx, 1.02, front + 0.06), (4.7, 0.16, 0.1), col=dark)
+    # automatyczne drzwi wejściowe: dwa szklane skrzydła rozsuwane na boki
+    box((bx, 3.85, front), (4.4, 0.5, 0.6), col=dark)     # belka nad drzwiami
+    Entity(model="sphere", position=(bx, 3.85, front + 0.36), scale=0.22,
+           color=color.rgb32(255, 60, 60))                # czujnik ruchu
+    for side in (-1, 1):
+        door = Entity(position=(bx + side * 0.95, 0, front))
+        box((0, 1.7, 0), (1.86, 3.4, 0.1), col=glass, alpha=0.45, parent=door)
+        box((0, 3.36, 0), (1.9, 0.14, 0.14), col=dark, parent=door)
+        box((0, 0.08, 0), (1.9, 0.16, 0.14), col=dark, parent=door)
+        box((side * -0.88, 1.7, 0), (0.12, 3.4, 0.14), col=dark, parent=door)
+        box((side * 0.88, 1.7, 0), (0.12, 3.4, 0.14), col=dark, parent=door)
+        box((side * -0.62, 1.55, 0.12), (0.08, 0.9, 0.08),
+            col=color.rgb32(190, 196, 204), parent=door)   # uchwyt
+        bank_doors.append({"e": door, "closed_x": bx + side * 0.95,
+                           "side": side})
+    # auto nie wjedzie do środka (próg tylko dla auta, pieszo przejdziesz)
+    car_only_colliders.append((bx, front, 1.9, 0.35))
+    # dach z attyką i szyld BANK nad wejściem
+    box((bx, 7.25, bz), (17, 0.5, 12), col=color.rgb32(44, 52, 58))
+    box((bx, 7.65, front + 0.1), (17, 0.45, 0.4), col=green)
+    plane((bx, 6.35, front + 0.5), (11.5, 1.7), texture=asset("sign_bank.png"),
           rotation=(0, 180, 0))
-    # przedsionek z okienkiem: ściany boczne, daszek, lada i szyba
-    for dx in (-4.2, 4.2):
-        box((bx + dx, 2.2, bz + 3.2), (0.4, 4.4, 4.4),
-            col=color.rgb32(225, 232, 238), collide=True)
-    box((bx, 4.6, bz + 3.2), (9.2, 0.4, 4.8), col=color.rgb32(18, 70, 52))
-    box((bx, 0.57, bz + 2.6), (6.4, 1.15, 0.5), col=color.rgb32(96, 70, 44),
-        collide=True)                                 # lada okienka
-    plane((bx, 2.2, bz + 2.6), (6.4, 1.9), col=color.rgb32(170, 220, 245),
-          alpha=0.30, rotation=(0, 0, 0))             # szyba
-    box((bx, 1.2, bz + 2.6), (6.6, 0.14, 0.6), col=color.rgb32(60, 44, 28))
-    # pracownik banku za okienkiem (garnitur) + chmurka nad głową
+    box((bx, 6.85, bz), (15.6, 0.14, 10.6), col=color.rgb32(244, 246, 248))  # sufit
+    # oświetlenie wnętrza: panele sufitowe + światło punktowe
+    for dx in (-4.5, 0, 4.5):
+        for dz in (-2.5, 2.5):
+            box((bx + dx, 6.74, bz + dz), (2.4, 0.08, 1.1),
+                col=color.rgb32(255, 244, 200))
+    PointLight(position=(bx, 5.6, bz + 1), color=color.rgb32(255, 240, 210))
+    PointLight(position=(bx, 5.6, bz - 3.5), color=color.rgb32(255, 240, 210))
+    # zielony pas na ścianach wnętrza
+    box((bx, 4.9, back + 0.3), (15.4, 0.5, 0.08), col=green)
+    for dx in (-7.7, 7.7):
+        box((bx + dx, 4.9, bz), (0.08, 0.5, 10.4), col=green)
+    # lada z dwoma okienkami kasowymi (szyba z otworami) przy tylnej ścianie
+    counter_z = bz - 2.9
+    box((bx, 0.6, counter_z), (11, 1.2, 0.8), col=color.rgb32(96, 70, 44),
+        collide=True)
+    box((bx, 1.26, counter_z), (11.3, 0.12, 1.0), col=color.rgb32(60, 44, 28))
+    for dx in (-5.2, -1.3, 1.3, 5.2):         # słupki szyby okienek
+        box((bx + dx, 2.15, counter_z), (0.18, 1.7, 0.14), col=dark)
+    for dx in (-3.25, 3.25):                  # szyba nad ladą (otwór okienka)
+        box((bx + dx, 2.85, counter_z), (3.7, 0.35, 0.08), col=glass, alpha=0.35)
+        box((bx + dx, 1.55, counter_z), (3.7, 0.45, 0.08), col=glass, alpha=0.35)
+    box((bx, 3.1, counter_z), (11, 0.18, 0.2), col=green)
+    plane((bx - 3.25, 3.55, counter_z + 0.12), (3.4, 0.62),
+          texture=asset("sign_okienko.png"), rotation=(0, 180, 0))
+    # pracownik banku za ladą (garnitur) + chmurka nad głową
     clerk = make_person(color.rgb32(34, 40, 64), color.rgb32(30, 32, 40),
                         color.rgb32(40, 30, 20))
-    clerk["root"].position = Vec3(bx, 0.75, bz + 1.6)
+    clerk["root"].position = Vec3(bx - 3.25, 0, bz - 4.3)
     clerk["root"].rotation_y = 0
+    box((0, 1.24, 0.22), (0.16, 0.5, 0.04), col=color.rgb32(180, 30, 40),
+        parent=clerk["root"])                 # krawat
     bubble = make_bubble()
-    bubble["root"].position = Vec3(bx, 3.9, bz + 1.6)
+    bubble["root"].position = Vec3(bx - 3.25, 3.55, bz - 4.3)
     set_bubble(bubble, "Dzień dobry! Pożyczka czy spłata?")
     bank_clerk.update({"person": clerk, "bubble": bubble,
-                       "pos": Vec3(bx, 0, bz + 4.6)})
-    # marker wejścia
-    Entity(model=CYLINDER, position=(bx, 0.1, bz + 6.2), scale=(4.6, 0.16, 4.6),
-           color=color.rgba32(60, 220, 140, 130))
+                       "pos": Vec3(bx - 3.25, 0, bz - 1.2),
+                       "door": Vec3(bx, 0, front)})
+    # poczekalnia: krzesła przy lewej ścianie, stolik, rośliny
+    for i in range(3):
+        cz = bz + 3.4 - i * 1.7
+        box((bx - 6.9, 0.55, cz), (1.0, 0.14, 1.0), col=color.rgb32(40, 90, 140))
+        box((bx - 7.35, 1.05, cz), (0.14, 1.1, 1.0), col=color.rgb32(40, 90, 140))
+        for lx in (-0.4, 0.4):
+            for lz in (-0.4, 0.4):
+                box((bx - 6.9 + lx, 0.25, cz + lz), (0.09, 0.5, 0.09), col=dark)
+    box((bx - 5.4, 0.4, bz + 1.7), (1.3, 0.1, 1.3), col=color.rgb32(120, 86, 54))
+    box((bx - 5.4, 0.18, bz + 1.7), (0.16, 0.36, 0.16), col=dark)
+    for dx, dz in ((-7.0, 4.6), (7.0, 4.6), (7.0, -4.6)):
+        Entity(model=CYLINDER, position=(bx + dx, 0.35, bz + dz),
+               scale=(0.75, 0.7, 0.75), color=color.rgb32(160, 90, 60))
+        Entity(model="sphere", position=(bx + dx, 1.25, bz + dz),
+               scale=(1.05, 1.25, 1.05), color=color.rgb32(52, 130, 66))
+    # plakat pożyczki na tylnej ścianie + zegar + sejf w rogu
+    plane((bx + 4.6, 3.6, back + 0.32), (2.5, 3.6),
+          texture=asset("poster_loan.png"), rotation=(0, 180, 0))
+    Entity(model=CYLINDER, position=(bx + 0.5, 5.6, back + 0.35),
+           rotation=(90, 0, 0), scale=(1.05, 0.12, 1.05), color=color.white)
+    box((bx + 0.5, 5.78, back + 0.44), (0.07, 0.42, 0.04), col=dark)
+    box((bx + 0.68, 5.6, back + 0.44), (0.36, 0.07, 0.04), col=dark)
+    box((bx - 6.6, 1.1, bz - 4.4), (1.9, 2.2, 1.1), col=color.rgb32(52, 58, 66),
+        collide=True)                         # sejf
+    Entity(model=CYLINDER, position=(bx - 6.6, 1.25, bz - 3.82),
+           rotation=(90, 0, 0), scale=(0.85, 0.14, 0.85),
+           color=color.rgb32(150, 156, 164))
+    # bankomat przy prawej ścianie i słupki kolejki przed ladą
+    box((bx + 7.25, 1.05, bz + 1.5), (0.9, 2.1, 1.3), col=color.rgb32(36, 44, 58),
+        collide=True)
+    plane((bx + 6.78, 1.55, bz + 1.5), (0.85, 0.65),
+          col=color.rgb32(120, 220, 255), rotation=(0, -90, 0))
+    for dx in (-4.6, -1.9):
+        Entity(model=CYLINDER, position=(bx + dx, 0.5, bz - 0.6),
+               scale=(0.14, 1.0, 0.14), color=dark)
+        Entity(model="sphere", position=(bx + dx, 1.04, bz - 0.6), scale=0.24,
+               color=color.rgb32(190, 196, 204))
+    box((bx - 3.25, 0.92, bz - 0.6), (2.7, 0.16, 0.08),
+        col=color.rgb32(180, 30, 40))         # taśma kolejki
+    # marker przed wejściem
+    Entity(model=CYLINDER, position=(bx, 0.1, front + 3.2), scale=(4.6, 0.16, 4.6),
+           color=color.rgba32(60, 220, 140, 110))
+
 
 
 def build_hazards():
@@ -529,68 +668,247 @@ def build_neighbours():
 
 # ------------------------------------------------------------------ auto Volt S
 class Car:
+    """Auto z detalami: opony z bieżnikiem, felgi z 5 śrubami, tarcze
+    hamulcowe z zaciskami, kokpit z zegarami, kontrolkami, ekranem,
+    lusterkami, pedałami i dźwignią automatu P R N D.
+    Modele wzorowane na IRL: Golfik (stary hatchback), Teslo Model 3
+    (opływowy elektryk bez grilla), Fordzik Pickup, Porsze GT."""
+
     def __init__(self, pos, paint=color.rgb32(196, 24, 36), simple=False):
         self.root = Entity(position=pos)
         self.body = Entity(parent=self.root)
+        self.simple = simple
+        self.model_id = "volt"
         self.paint_entities = []
-        def paint_e(p, s, r=(0, 0, 0)):
-            e = box(p, s, col=paint, parent=self.body, rotation=r)
+
+        def paint_e(p, s, r=(0, 0, 0), parent=None):
+            e = box(p, s, col=paint, parent=parent or self.body, rotation=r)
             self.paint_entities.append(e)
             return e
-        paint_e((0, 0.62, 0), (1.92, 0.62, 4.7))                       # nadwozie
+
+        # --- nadwozie bazowe
+        paint_e((0, 0.62, 0), (1.92, 0.62, 4.7))
         paint_e((0, 0.92, 1.85), (1.86, 0.34, 1.15), (10, 0, 0))       # maska
         paint_e((0, 0.98, -2.05), (1.86, 0.4, 0.8), (-8, 0, 0))        # tył
         self.cabin = box((0, 1.18, -0.25), (1.72, 0.62, 2.35),
-                         col=color.rgb32(22, 34, 48), parent=self.body)  # szyby/kabina
-        self.roof = paint_e((0, 1.52, -0.3), (1.6, 0.12, 1.9))         # dach
-        # kokpit do widoku FPP z fotela kierowcy (deska, kierownica, ekran)
-        self.cockpit = Entity(parent=self.body, enabled=False)
-        box((0, 0.84, 1.04), (1.74, 0.30, 0.34), col=color.rgb32(32, 34, 42),
-            parent=self.cockpit)                                       # deska rozdzielcza
-        box((0, 1.0, 1.0), (1.74, 0.07, 0.42), col=color.rgb32(48, 52, 64),
-            parent=self.cockpit, rotation=(-14, 0, 0))
-        box((0.18, 1.10, 0.92), (0.42, 0.25, 0.05), col=color.rgb32(16, 60, 90),
-            parent=self.cockpit, rotation=(-12, 0, 0))                # ekran środkowy
-        box((0.18, 1.10, 0.89), (0.35, 0.18, 0.02), col=color.rgb32(70, 190, 235),
-            parent=self.cockpit, rotation=(-12, 0, 0))
-        for dx in (-0.72, 0.72):                                       # nawiewy
-            box((dx, 0.95, 0.84), (0.3, 0.1, 0.04), col=color.rgb32(18, 20, 26),
-                parent=self.cockpit)
-        self.steering = Entity(parent=self.cockpit, position=(-0.44, 1.18, 0.92),
-                               rotation=(-18, 0, 0))
-        for k in range(14):                                            # obręcz kierownicy
-            a = 2 * math.pi * k / 14
-            box((0.13 * math.cos(a), 0.13 * math.sin(a), 0), (0.075, 0.04, 0.04),
-                col=color.rgb32(24, 25, 30), parent=self.steering,
-                rotation=(0, 0, math.degrees(a) + 90))
-        box((0, 0, 0.02), (0.25, 0.06, 0.05), col=color.rgb32(24, 25, 30),
-            parent=self.steering)                                      # ramiona
-        box((0, -0.09, 0.02), (0.07, 0.22, 0.05), col=color.rgb32(24, 25, 30),
-            parent=self.steering)
-        Entity(parent=self.steering, model="sphere", position=(0, 0, 0.05),
-               scale=0.09, color=color.rgb32(245, 200, 40))            # środek
+                         col=color.rgb32(22, 34, 48), parent=self.body)
+        self.roof = paint_e((0, 1.52, -0.3), (1.6, 0.12, 1.9))
+        # zderzaki, światła, lusterka, klamki, linie drzwi
         box((0, 0.42, 2.38), (1.8, 0.34, 0.14), col=color.rgb32(30, 32, 38), parent=self.body)
         box((0, 0.42, -2.38), (1.8, 0.34, 0.14), col=color.rgb32(30, 32, 38), parent=self.body)
-        for dx in (-0.62, 0.62):                                       # reflektory
-            box((dx, 0.82, 2.36), (0.52, 0.16, 0.08),
-                col=color.rgb32(255, 246, 200), parent=self.body)
-        box((0, 0.92, -2.37), (1.7, 0.14, 0.08), col=color.rgb32(255, 40, 50),
-            parent=self.body)                                          # listwa tylna
-        for dx in (-1.02, 1.02):                                       # lusterka
+        self.headlights = []
+        for dx in (-0.62, 0.62):
+            self.headlights.append(box((dx, 0.82, 2.36), (0.52, 0.16, 0.08),
+                                       col=color.rgb32(255, 246, 200), parent=self.body))
+        self.tail_light = box((0, 0.92, -2.37), (1.7, 0.14, 0.08),
+                              col=color.rgb32(255, 40, 50), parent=self.body)
+        self.indicators = []
+        for dx in (-0.92, 0.92):
+            for dz in (2.36, -2.36):
+                self.indicators.append(box((dx, 0.82, dz), (0.16, 0.14, 0.08),
+                                           col=color.rgb32(120, 70, 10), parent=self.body))
+        for dx in (-1.02, 1.02):
             box((dx, 1.12, 0.72), (0.24, 0.16, 0.1), col=paint, parent=self.body)
-        for dx in (-0.97, 0.97):                                       # linie drzwi
-            box((dx, 0.78, 0.15), (0.03, 0.5, 0.05), col=color.rgb32(90, 14, 20),
-                parent=self.body)
-            box((dx, 0.78, -1.05), (0.03, 0.5, 0.05), col=color.rgb32(90, 14, 20),
-                parent=self.body)
-        self.wheels = []
+        for dx in (-0.97, 0.97):
+            box((dx, 0.78, 0.15), (0.03, 0.5, 0.05), col=color.rgb32(90, 14, 20), parent=self.body)
+            box((dx, 0.78, -1.05), (0.03, 0.5, 0.05), col=color.rgb32(90, 14, 20), parent=self.body)
+            box((dx, 0.95, -0.25), (0.05, 0.06, 0.34), col=color.rgb32(30, 30, 34),
+                parent=self.body)  # klamka
+        # tablice rejestracyjne
+        box((0, 0.52, 2.46), (0.62, 0.17, 0.03), col=color.white, parent=self.body)
+        box((0, 0.62, -2.46), (0.62, 0.17, 0.03), col=color.white, parent=self.body)
+
+        # --- warianty modeli (detale jak prawdziwe auta)
+        self.variants = {k: Entity(parent=self.body, enabled=False)
+                         for k in ("grat", "volt", "pickup", "gt", "custom")}
+        g = self.variants["grat"]   # Golfik: stary hatchback, rdza, wgniecenia
+        box((0, 1.06, -1.72), (1.78, 0.62, 1.15), col=color.rgb32(118, 124, 132),
+            parent=g, rotation=(-26, 0, 0))                     # klapa hatchbacka
+        box((0, 0.86, 2.34), (1.1, 0.22, 0.07), col=color.rgb32(26, 26, 30), parent=g)  # grill
+        for dx in (-0.68, 0.68):                                # prostokątne lampy
+            box((dx, 0.84, 2.38), (0.44, 0.2, 0.06), col=color.rgb32(240, 230, 180), parent=g)
+            box((dx, 0.9, -2.4), (0.4, 0.2, 0.06), col=color.rgb32(190, 30, 30), parent=g)
+        self.rust = Entity(parent=g)
+        for px, py, pz, sx, sz in ((-0.97, 0.5, 1.2, 0.04, 0.7), (0.97, 0.44, -0.6, 0.04, 0.9),
+                                   (-0.97, 0.42, -1.7, 0.04, 0.6), (0.5, 0.36, 2.42, 0.7, 0.04),
+                                   (-0.6, 0.95, 1.9, 0.5, 0.4), (0.97, 0.6, 0.9, 0.04, 0.5)):
+            box((px, py, pz), (sx, 0.3, sz), col=color.rgb32(150, 78, 34), parent=self.rust)
+        for px, py, pz in ((-0.98, 0.72, 0.4), (0.98, 0.66, -1.2), (-0.4, 1.02, 2.1)):
+            box((px, py, pz), (0.03, 0.16, 0.5), col=color.rgb32(70, 70, 76),
+                parent=self.rust)                               # rysy i wgniecenia
+        box((0.55, 0.3, -2.5), (0.16, 0.16, 0.3), col=color.rgb32(60, 58, 56),
+            parent=g)                                           # wydech grata
+        box((-0.68, 0.84, 2.42), (0.4, 0.16, 0.03), col=color.rgb32(90, 90, 96),
+            parent=g)                                           # pęknięta lampa
+        box((-0.68, 0.84, 2.44), (0.36, 0.03, 0.02), col=color.rgb32(30, 30, 34),
+            parent=g, rotation=(0, 0, 28))
+        v = self.variants["volt"]   # Teslo Model 3: bez grilla, opływowy
+        box((0, 0.72, 2.4), (1.66, 0.3, 0.06), col=color.rgb32(30, 32, 38), parent=v)
+        for dx in (-0.66, 0.66):                                # wąskie lampy LED
+            box((dx, 0.9, 2.38), (0.5, 0.1, 0.06), col=color.rgb32(210, 240, 255), parent=v)
+        for dx in (-0.98, 0.98):                                # klamki schowane
+            box((dx, 0.98, -0.25), (0.03, 0.04, 0.3), col=color.rgb32(20, 20, 24), parent=v)
+        box((0, 1.0, -2.4), (1.72, 0.09, 0.06), col=color.rgb32(255, 30, 45), parent=v)
+        pk = self.variants["pickup"]  # Fordzik Pickup: wielki grill, paka
+        box((0, 0.86, 2.42), (1.7, 0.62, 0.1), col=color.rgb32(28, 30, 36), parent=pk)
+        box((0, 0.92, 2.48), (1.2, 0.16, 0.04), col=color.rgb32(200, 205, 215), parent=pk)
+        for dx in (-0.78, 0.78):
+            box((dx, 0.92, 2.46), (0.3, 0.42, 0.06), col=color.rgb32(255, 246, 200), parent=pk)
+        gt = self.variants["gt"]    # Porsze GT: okrągłe lampy, szeroki tył
+        for dx in (-0.64, 0.64):
+            Entity(parent=gt, model="sphere", position=(dx, 0.94, 2.3), scale=(0.34, 0.3, 0.2),
+                   color=color.rgb32(235, 245, 255))
+            box((dx * 0.55, 0.34, -2.52), (0.2, 0.18, 0.26), col=color.rgb32(50, 50, 56),
+                parent=gt)                                      # wydechy
+        box((0, 0.98, -2.42), (1.86, 0.1, 0.06), col=color.rgb32(255, 25, 40), parent=gt)
+        paint_e((0, 0.78, -1.95), (2.02, 0.5, 0.9), parent=gt)  # szerokie błotniki
+
+        # --- kokpit FPP: deska, zegary, ekran, kierownica, lusterka, pedały
+        self.cockpit = Entity(parent=self.body, enabled=False)
+        box((0, 0.84, 1.04), (1.74, 0.30, 0.34), col=color.rgb32(32, 34, 42), parent=self.cockpit)
+        box((0, 1.0, 1.0), (1.74, 0.07, 0.42), col=color.rgb32(48, 52, 64),
+            parent=self.cockpit, rotation=(-14, 0, 0))
+        for dx in (-0.72, 0.72):
+            box((dx, 0.95, 0.84), (0.3, 0.1, 0.04), col=color.rgb32(18, 20, 26), parent=self.cockpit)
+        # zegary: prędkościomierz + drugi zegar (obroty / moc / bateria)
+        self.dial_speed = plane((-0.60, 1.10, 0.86), (0.27, 0.27),
+                                texture=asset("dial_speed.png"), parent=self.cockpit, rotation=(0, 0, 0))
+        self.dial_second = plane((-0.27, 1.10, 0.86), (0.27, 0.27),
+                                 texture=asset("dial_rpm.png"), parent=self.cockpit, rotation=(0, 0, 0))
+        self.dial_small = plane((0.02, 0.94, 0.86), (0.2, 0.2),
+                                texture=asset("dial_fuel.png"), parent=self.cockpit, rotation=(0, 0, 0))
+        def needle(x, y, length=0.13):
+            pivot = Entity(parent=self.cockpit, position=(x, y, 0.845))
+            box((0, length / 2, 0), (0.016, length, 0.008), col=color.rgb32(255, 60, 40),
+                parent=pivot)
+            Entity(parent=pivot, model="sphere", scale=0.035, color=color.rgb32(30, 30, 34))
+            return pivot
+        self.needle_speed = needle(-0.60, 1.10, 0.105)
+        self.needle_second = needle(-0.27, 1.10, 0.105)
+        self.needle_small = needle(0.02, 0.94, 0.075)
+        # kontrolki: kierunkowskazy, światła, ręczny, drzwi, pasy, check, temp.
+        self.warning = {}
+        warn_defs = [("left", -0.72, (40, 220, 80)), ("right", -0.14, (40, 220, 80)),
+                     ("lights", -0.58, (60, 160, 255)), ("handbrake", -0.43, (255, 50, 50)),
+                     ("doors", -0.28, (255, 60, 60)), ("seatbelt", -0.72, (255, 60, 60)),
+                     ("check", -0.58, (255, 170, 30)), ("temp", -0.43, (255, 80, 40))]
+        for i, (name, x, rgb) in enumerate(warn_defs):
+            y = 1.335 if i < 5 else 0.9
+            e = box((x, y, 0.85), (0.075, 0.05, 0.012), col=color.rgb32(38, 40, 46),
+                    parent=self.cockpit)
+            self.warning[name] = (e, color.rgb32(*rgb))
+        # wskaźnik biegu P R N D na zegarach
+        self.gear_lights = {}
+        for i, gname in enumerate(("P", "R", "N", "D")):
+            e = box((-0.78 + i * 0.11, 0.9, 0.85), (0.09, 0.07, 0.012),
+                    col=color.rgb32(38, 40, 46), parent=self.cockpit)
+            self.gear_lights[gname] = e
+        # ekran środkowy z mapą (Teslo ma większy)
+        self.screen = plane((0.30, 1.10, 0.88), (0.44, 0.29),
+                            texture=asset("screen_map.png"), parent=self.cockpit,
+                            rotation=(-10, 0, 0))
+        box((0.30, 1.10, 0.905), (0.48, 0.33, 0.03), col=color.rgb32(14, 14, 18),
+            parent=self.cockpit, rotation=(-10, 0, 0))
+        # kierownica z logo i przyciskami
+        self.steering = Entity(parent=self.cockpit, position=(-0.44, 1.02, 0.56),
+                               rotation=(-18, 0, 0))
+        for k in range(16):
+            a = 2 * math.pi * k / 16
+            box((0.15 * math.cos(a), 0.15 * math.sin(a), 0), (0.08, 0.04, 0.04),
+                col=color.rgb32(24, 25, 30), parent=self.steering,
+                rotation=(0, 0, math.degrees(a) + 90))
+        box((0, 0, 0.02), (0.32, 0.07, 0.05), col=color.rgb32(24, 25, 30), parent=self.steering)
+        box((0, -0.12, 0.02), (0.08, 0.26, 0.05), col=color.rgb32(24, 25, 30), parent=self.steering)
+        Entity(parent=self.steering, model="sphere", position=(0, 0, 0.06), scale=0.1,
+               color=color.rgb32(245, 200, 40))                 # stylizowane logo
+        for dx in (-0.13, 0.13):                                # przyciski na kierownicy
+            box((dx, 0.02, 0.055), (0.07, 0.05, 0.02), col=color.rgb32(70, 76, 90),
+                parent=self.steering)
+        # lusterka: wsteczne + boczne (prosty odblask drogi)
+        plane((0, 1.44, 0.92), (0.44, 0.14), texture=asset("mirror.png"), parent=self.cockpit, rotation=(0, 0, 0))
+        box((0, 1.44, 0.94), (0.48, 0.18, 0.03), col=color.rgb32(20, 20, 24), parent=self.cockpit)
+        for dx in (-0.98, 0.98):
+            plane((dx, 1.14, 0.72), (0.22, 0.15), texture=asset("mirror.png"),
+                  parent=self.cockpit, rotation=(0, -25 if dx > 0 else 25, 0))
+        # fotele, pedały, dźwignia automatu, przycisk START
+        self.seats = []
+        for dx in (-0.44, 0.44):
+            self.seats.append(box((dx, 0.62, -0.15), (0.62, 0.22, 0.62),
+                                  col=color.rgb32(52, 56, 68), parent=self.cockpit))
+            self.seats.append(box((dx, 1.02, -0.48), (0.62, 0.75, 0.18),
+                                  col=color.rgb32(52, 56, 68), parent=self.cockpit,
+                                  rotation=(12, 0, 0)))
+        box((-0.58, 0.42, 0.92), (0.16, 0.3, 0.05), col=color.rgb32(30, 30, 34),
+            parent=self.cockpit, rotation=(-24, 0, 0))          # hamulec
+        box((-0.34, 0.42, 0.94), (0.13, 0.34, 0.05), col=color.rgb32(30, 30, 34),
+            parent=self.cockpit, rotation=(-24, 0, 0))          # gaz
+        box((0.05, 0.72, 0.42), (0.34, 0.3, 0.85), col=color.rgb32(36, 38, 46),
+            parent=self.cockpit)                                # tunel środkowy
+        plane((0.05, 0.88, 0.42), (0.2, 0.55), texture=asset("gear_gate.png"),
+              parent=self.cockpit, rotation=(90, 0, 0))         # bramka P R N D
+        self.gear_knob = Entity(parent=self.cockpit, position=(0.05, 0.98, 0.6))
+        box((0, -0.05, 0), (0.05, 0.14, 0.05), col=color.rgb32(30, 30, 34), parent=self.gear_knob)
+        Entity(parent=self.gear_knob, model="sphere", scale=0.11,
+               color=color.rgb32(24, 25, 30))
+        self.start_button = Entity(parent=self.cockpit, model=CYLINDER,
+                                   position=(0.14, 0.92, 0.86), rotation=(90, 0, 0),
+                                   scale=(0.11, 0.04, 0.11), color=color.rgb32(200, 40, 40))
+
+        # --- koła: skręt (przód) -> obrót -> opona/felga/śruby/hamulec
+        self.wheels = []        # pivots obrotu (spin)
+        self.steer_pivots = []  # przednie pivots skrętu
+        self.tyre_entities = []
+        tread_n = 10 if simple else 18
         for dx, dz in ((-0.92, 1.55), (0.92, 1.55), (-0.92, -1.55), (0.92, -1.55)):
-            pivot = Entity(parent=self.root, position=(dx, 0.42, dz))
-            Entity(parent=pivot, model=CYLINDER, rotation=(0, 0, 90),
-                   scale=(0.84, 0.34, 0.84), color=color.rgb32(24, 24, 27))
-            Entity(parent=pivot, model=CYLINDER, rotation=(0, 0, 90),
-                   scale=(0.5, 0.37, 0.5), color=color.rgb32(185, 190, 198))
-            self.wheels.append(pivot)
+            side = 1 if dx > 0 else -1
+            steer = Entity(parent=self.root, position=(dx, 0.42, dz))
+            if dz > 0:
+                self.steer_pivots.append(steer)
+            spin = Entity(parent=steer)
+            tyre = Entity(parent=spin, model=CYLINDER, rotation=(0, 0, 90),
+                          scale=(0.84, 0.34, 0.84), color=color.rgb32(24, 24, 27))
+            self.tyre_entities.append(tyre)
+            for k in range(tread_n):                            # bieżnik
+                a = 2 * math.pi * k / tread_n
+                box((0, 0.42 * math.cos(a), 0.42 * math.sin(a)), (0.36, 0.07, 0.16),
+                    col=color.rgb32(36, 36, 40), parent=spin,
+                    rotation=(math.degrees(a), 0, 0))
+            Entity(parent=spin, model=CYLINDER, rotation=(0, 0, 90),   # ścianka boczna
+                   scale=(0.66, 0.36, 0.66), color=color.rgb32(40, 40, 44))
+            Entity(parent=spin, model=CYLINDER, rotation=(0, 0, 90),   # tarcza hamulcowa
+                   scale=(0.46, 0.3, 0.46), color=color.rgb32(150, 155, 162))
+            for k in range(8):                                  # otwory w tarczy
+                a = 2 * math.pi * k / 8
+                Entity(parent=spin, model=CYLINDER, rotation=(0, 0, 90),
+                       position=(side * 0.16, 0.16 * math.cos(a), 0.16 * math.sin(a)),
+                       scale=(0.055, 0.03, 0.055), color=color.rgb32(40, 42, 48))
+            Entity(parent=spin, model=CYLINDER, rotation=(0, 0, 90),   # bęben felgi
+                   scale=(0.34, 0.3, 0.34), color=color.rgb32(52, 55, 62))
+            for k in range(5):                                  # ramiona felgi
+                a = 2 * math.pi * k / 5
+                box((side * 0.18, 0.16 * math.cos(a), 0.16 * math.sin(a)),
+                    (0.06, 0.36, 0.085), col=color.rgb32(205, 210, 218), parent=spin,
+                    rotation=(math.degrees(a) + 90, 0, 0))
+            Entity(parent=spin, model=CYLINDER, rotation=(0, 0, 90),   # piasta
+                   position=(side * 0.18, 0, 0), scale=(0.2, 0.08, 0.2),
+                   color=color.rgb32(170, 176, 185))
+            for k in range(5):                                  # 5 ŚRUB koła
+                a = 2 * math.pi * k / 5 + 0.3
+                Entity(parent=spin, model=CYLINDER, rotation=(0, 0, 90),
+                       position=(side * 0.25, 0.08 * math.cos(a), 0.08 * math.sin(a)),
+                       scale=(0.06, 0.06, 0.06), color=color.rgb32(70, 75, 85))
+            box((side * 0.1, 0.17, -0.14), (0.14, 0.2, 0.16),   # zacisk hamulca
+                col=color.rgb32(220, 40, 40), parent=steer)     # (nie kręci się z kołem)
+            box((-side * 0.32, 0.12, 0), (0.55, 0.09, 0.14),    # wahacz zawieszenia
+                col=color.rgb32(60, 64, 72), parent=steer)
+            box((-side * 0.2, 0.34, 0), (0.12, 0.5, 0.12),      # amortyzator
+                col=color.rgb32(240, 180, 40), parent=steer)
+            for k in range(6):                                   # napis rozmiaru opony
+                a = 2 * math.pi * k / 6 + 0.5
+                box((side * 0.185, 0.3 * math.cos(a), 0.3 * math.sin(a)),
+                    (0.015, 0.045, 0.1), col=color.rgb32(210, 212, 215),
+                    parent=spin, rotation=(math.degrees(a), 0, 0))
+            self.wheels.append(spin)
         # części do zamontowania (widoczne po montażu)
         self.plow = Entity(parent=self.root, enabled=False)
         box((0, 0.55, 3.05), (2.7, 0.95, 0.16), col=color.rgb32(245, 140, 20),
@@ -605,7 +923,96 @@ class Car:
         box((0, 0.3, 2.42), (1.8, 0.09, 0.06), col=color.rgb32(255, 0, 200), parent=self.neon)
         self.offroad = Entity(parent=self.root, enabled=False)
         box((0, 1.78, -0.3), (1.5, 0.34, 2.0), col=color.rgb32(42, 46, 54), parent=self.offroad)
-        # warianty kupowanych aut
+        # --- MEGA detale nadwozia: przetłoczenia, linie, klamki, progi
+        for dx in (-0.975, 0.975):
+            box((dx, 0.62, 0), (0.025, 0.05, 4.3), col=color.rgb32(40, 42, 48),
+                parent=self.body)                       # przetłoczenie boku
+            box((dx, 0.34, 0), (0.06, 0.16, 3.1), col=color.rgb32(28, 30, 36),
+                parent=self.body)                       # próg
+            for dz in (-0.28, -1.28):                   # klamki drzwi
+                box((dx, 0.96, dz), (0.05, 0.055, 0.32),
+                    col=color.rgb32(24, 25, 30), parent=self.body)
+            box((dx, 1.02, 0.72), (0.05, 0.05, 0.2),   # kierunkowskaz w lusterku
+                col=color.rgb32(255, 170, 30), parent=self.body)
+            box((dx * 0.9, 1.47, -0.25), (0.05, 0.06, 2.3),
+                col=color.rgb32(24, 25, 30), parent=self.body)  # ramka szyb
+        for dx in (-0.7, 0.7):                          # linie maski
+            box((dx, 1.1, 1.85), (0.035, 0.03, 1.15), col=color.rgb32(40, 42, 48),
+                parent=self.body, rotation=(10, 0, 0))
+        box((0, 1.12, -2.02), (1.6, 0.03, 0.05), col=color.rgb32(40, 42, 48),
+            parent=self.body)                           # linia bagażnika
+        # grill/atrapa, soczewki reflektorów, pasek LED, światła tylne
+        box((0, 0.78, 2.43), (1.05, 0.26, 0.05), col=color.rgb32(22, 24, 30),
+            parent=self.body)
+        for k in range(5):
+            box((-0.4 + k * 0.2, 0.78, 2.46), (0.07, 0.2, 0.03),
+                col=color.rgb32(150, 158, 170), parent=self.body)
+        self.led_strip = box((0, 0.94, 2.45), (1.72, 0.055, 0.04),
+                             col=color.rgb32(190, 225, 255), parent=self.body)
+        for dx in (-0.62, 0.62):
+            for off in (-0.13, 0.13):                   # soczewki
+                Entity(parent=self.body, model="sphere",
+                       position=(dx + off, 0.82, 2.42), scale=(0.17, 0.15, 0.08),
+                       color=color.rgb32(215, 240, 255))
+            box((dx, 0.92, -2.42), (0.55, 0.13, 0.05),  # tylne światła
+                col=color.rgb32(230, 30, 45), parent=self.body)
+        # antena, wycieraczki, końcówka wydechu, napis rozmiaru na oponie
+        Entity(parent=self.body, model=CYLINDER, position=(0.55, 1.78, -1.15),
+               scale=(0.025, 0.5, 0.025), color=color.rgb32(24, 25, 30))
+        Entity(parent=self.body, model="sphere", position=(0.55, 1.56, -1.15),
+               scale=(0.16, 0.09, 0.3), color=color.rgb32(24, 25, 30))  # płetwa
+        self.wipers = []
+        for dx in (-0.42, 0.42):
+            pivot = Entity(parent=self.body, position=(dx, 1.08, 0.98))
+            box((0, 0.3, 0.03), (0.035, 0.62, 0.02), col=color.rgb32(20, 20, 24),
+                parent=pivot)
+            pivot.rotation_x = -32
+            self.wipers.append(pivot)
+        Entity(parent=self.body, model=CYLINDER, position=(-0.58, 0.32, -2.52),
+               rotation=(90, 0, 0), scale=(0.17, 0.3, 0.17),
+               color=color.rgb32(185, 190, 198))        # końcówka wydechu
+        # maska i bagażnik na zawiasach (klawisze K / T)
+        self.hood_pivot = Entity(parent=self.root, position=(0, 1.02, 1.28))
+        hood = box((0, 0.06, 0.58), (1.72, 0.07, 1.2), col=paint,
+                   parent=self.hood_pivot, rotation=(8, 0, 0))
+        self.paint_entities.append(hood)
+        box((0, -0.08, 0.62), (1.15, 0.3, 0.85), col=color.rgb32(46, 50, 58),
+            parent=self.hood_pivot)                     # silnik pod maską
+        box((0, 0.1, 0.62), (0.8, 0.12, 0.6), col=color.rgb32(200, 60, 40),
+            parent=self.hood_pivot)
+        self.hood_target = 0.0
+        self.trunk_pivot = Entity(parent=self.root, position=(0, 1.08, -1.55))
+        trunk = box((0, 0.04, -0.48), (1.7, 0.07, 1.0), col=paint,
+                    parent=self.trunk_pivot, rotation=(-7, 0, 0))
+        self.paint_entities.append(trunk)
+        self.trunk_target = 0.0
+        # wiązka świateł (L): półprzezroczyste stożki przed autem
+        self.light_beams = Entity(parent=self.root, enabled=False)
+        for dx in (-0.62, 0.62):
+            beam = Entity(parent=self.light_beams, model=CYLINDER,
+                          position=(dx, 0.72, 5.6), rotation=(90, 0, 0),
+                          scale=(1.7, 6.4, 1.7),
+                          color=color.rgba32(255, 246, 190, 42))
+        # wnętrze detale: zagłówki, szwy, pasy, podsufitka, dywaniki
+        for dx in (-0.44, 0.44):
+            box((dx, 1.48, -0.58), (0.34, 0.24, 0.14), col=color.rgb32(52, 56, 68),
+                parent=self.cockpit, rotation=(12, 0, 0))       # zagłówek
+            for sx in (-0.2, 0.2):                              # szwy fotela
+                box((dx + sx, 0.74, -0.15), (0.025, 0.02, 0.55),
+                    col=color.rgb32(190, 195, 205), parent=self.cockpit)
+            box((dx + 0.28, 1.05, -0.42), (0.07, 0.72, 0.03),  # pas bezpieczeństwa
+                col=color.rgb32(30, 30, 36), parent=self.cockpit,
+                rotation=(0, 0, 24))
+            box((dx, 0.34, 0.45), (0.55, 0.03, 0.8),           # dywanik
+                col=color.rgb32(36, 38, 46), parent=self.cockpit)
+        box((0, 1.58, -0.3), (1.6, 0.05, 1.9), col=color.rgb32(205, 208, 214),
+            parent=self.cockpit)                                # podsufitka
+        box((0, 1.52, 0.55), (0.5, 0.04, 0.3), col=color.rgb32(180, 184, 192),
+            parent=self.cockpit)                                # lampka sufitowa
+        # przeróbka z katalogu: szyld/tablica na aucie (np. TAXI, KARETKA)
+        self.conversion_sign = Entity(parent=self.root, enabled=False)
+        box((0, 1.78, -0.3), (1.15, 0.34, 0.5), col=color.rgb32(245, 200, 40),
+            parent=self.conversion_sign)
         self.pickup_bed = Entity(parent=self.root, enabled=False)
         box((0, 1.02, -1.55), (1.86, 0.55, 1.9), col=color.rgb32(36, 70, 130),
             parent=self.pickup_bed)
@@ -627,16 +1034,36 @@ class Car:
         self.door_target = 0.0
         self.speed = 0.0
         self.heading = 0.0  # stopnie, 0 = +Z
+        self.steer_angle = 0.0
 
     def open_driver_door(self, open_it=True):
         self.door_target = -68 if open_it else 0.0
 
     def set_cockpit_view(self, fpp_driver):
-        """FPP z fotela kierowcy: widać deskę i kierownicę, a pełna kabina
-        z szybami znika, żeby nie zasłaniała widoku przez przednią szybę."""
+        """FPP z fotela kierowcy: widać deskę, zegary i kierownicę,
+        a pełna kabina z szybami znika, żeby nie zasłaniała widoku."""
         self.cockpit.enabled = bool(fpp_driver)
         self.cabin.enabled = not fpp_driver
         self.roof.enabled = not fpp_driver
+
+    def set_gauges(self, speed_kmh, second_value, small_pct, gear,
+                   warnings_on, engine_on):
+        """Wskazówki i kontrolki: prędkość, obroty/moc, paliwo/bateria,
+        bieg P R N D, kontrolki. Kąt wskazówki: -120..120 stopni."""
+        def angle(frac):
+            return 120 - 240 * max(0.0, min(1.0, frac))
+        self.needle_speed.rotation_z = angle(abs(speed_kmh) / 200)
+        self.needle_second.rotation_z = angle(second_value)
+        self.needle_small.rotation_z = angle(small_pct / 100)
+        for gname, e in self.gear_lights.items():
+            e.color = (color.rgb32(40, 220, 90) if gname == gear and engine_on
+                       else color.rgb32(38, 40, 46))
+        for name, (e, on_color) in self.warning.items():
+            e.color = on_color if name in warnings_on else color.rgb32(38, 40, 46)
+        self.start_button.color = (color.rgb32(40, 200, 80) if engine_on
+                                   else color.rgb32(200, 40, 40))
+        gear_z = {"P": 0.62, "R": 0.5, "N": 0.38, "D": 0.24}
+        self.gear_knob.z = gear_z.get(gear, 0.62)
 
     @property
     def position(self):
@@ -652,20 +1079,46 @@ class Car:
         self.body.y = lift
         for w in self.wheels:
             w.scale = 1.32 if self.offroad.enabled else 1.0
-            w.y = 0.55 if self.offroad.enabled else 0.42
+        for steer in self.steer_pivots:
+            steer.y = 0.55 if self.offroad.enabled else 0.42
+            steer.rotation_y = self.steer_angle
+        # tylne koła też wyżej przy lifcie
+        self.wheels[2].parent.y = self.wheels[3].parent.y = (
+            0.55 if self.offroad.enabled else 0.42)
 
-    def set_model(self, car_id, color_id=None, dirty=False):
-        default = {"volt": "czerwony", "pickup": "niebieski", "gt": "zolty"}
+    def set_model(self, car_id, color_id=None, dirty=False, upgrades=()):
+        self.model_id = car_id
+        default = {"grat": "szary", "volt": "czerwony", "pickup": "niebieski",
+                   "gt": "zolty", "custom": "zielony"}
         rgb = CAR_COLORS.get(color_id or default.get(car_id, "czerwony"),
                              CAR_COLORS["czerwony"])["rgb"]
         if dirty:  # brudne auto: lakier przygaszony i błotnisty
-            rgb = tuple(int(c * 0.55 + b * 0.45) for c, b in zip(rgb, (96, 72, 46)))
+            rgb = tuple(int(c * 0.72 + b * 0.28) for c, b in zip(rgb, (96, 72, 46)))
         paint = color.rgb32(*rgb)
         for e in self.paint_entities:
             e.color = paint
+        for name, ent in self.variants.items():
+            ent.enabled = name == car_id or (car_id == "custom" and name == "volt")
+        # grat: rdza i wgniecenia znikają po blacharce; zużyte opony jaśniejsze
+        if hasattr(self, "rust"):
+            self.rust.enabled = car_id == "grat" and "blacharka" not in upgrades
+        worn = car_id == "grat" and "opony" not in upgrades
+        for tyre in self.tyre_entities:
+            tyre.color = color.rgb32(96, 94, 90) if worn else color.rgb32(24, 24, 27)
         self.pickup_bed.enabled = car_id == "pickup"
         self.gt_spoiler.enabled = car_id == "gt"
-        self.body.scale_y = 1.12 if car_id == "pickup" else 0.92 if car_id == "gt" else 1.0
+        self.body.scale_y = (1.12 if car_id == "pickup" else
+                             0.92 if car_id == "gt" else 1.0)
+        # zegary zależne od auta: grat obroty+paliwo, elektryk moc+bateria
+        electric = car_id in ("volt", "pickup", "gt")
+        self.dial_second.texture = asset("dial_power.png" if electric else "dial_rpm.png")
+        self.dial_small.texture = asset("dial_battery.png" if electric else "dial_fuel.png")
+        # Teslo: duży ekran; grat: mały ekran i zniszczone fotele
+        self.screen.scale = (0.56, 0.37) if car_id == "volt" else (0.36, 0.24) \
+            if car_id == "grat" else (0.44, 0.29)
+        seat_col = color.rgb32(110, 84, 58) if car_id == "grat" else color.rgb32(52, 56, 68)
+        for seat in self.seats:
+            seat.color = seat_col
         self.sync()
 
     def show_part(self, part_id):
@@ -675,15 +1128,712 @@ class Car:
         self.sync()
 
 
+# ------------------------------------------------- stacja benzynowa i ładowarka
+fuel_pump = {}     # dystrybutor: pozycja, pistolet, ekran
+charger_stand = {}  # ładowarka EV: pozycja, kabel, ekran
+
+
+def build_fuel_station():
+    """Stacja benzynowa dla grata: wiata, dystrybutory z pistoletami,
+    sklepik, szyld, cena 6,50 zł/l. Tankowanie pistoletem + karta."""
+    fx, fz = FUEL_STATION.x, FUEL_STATION.z
+    plane((fx, 0.04, fz + 3), (17, 13), col=color.rgb32(120, 124, 130))
+    box((fx, 5.6, fz + 2), (16, 0.5, 10), col=color.rgb32(190, 40, 34))  # wiata
+    box((fx, 5.95, fz + 2), (16.6, 0.25, 10.6), col=color.white)
+    for dx in (-7, 7):
+        for dz in (-2, 6):
+            box((fx + dx, 2.7, fz + dz), (0.45, 5.4, 0.45), col=color.rgb32(230, 232, 236),
+                collide=True)
+    plane((fx, 6.7, fz + 7.1), (13, 1.7), texture=asset("sign_fuel.png"),
+          rotation=(0, 180, 0))
+    # sklepik stacji z tyłu
+    box((fx - 4.5, 2.2, fz - 5.5), (9, 4.4, 5), texture=asset("facade2.png"),
+        collide=True)
+    plane((fx - 4.5, 1.8, fz - 2.95), (7.5, 2.6), col=color.rgb32(120, 200, 230),
+          rotation=(0, 180, 0))
+    box((fx + 4.5, 2.6, fz - 5.5), (3.2, 5.2, 0.4), col=color.rgb32(190, 40, 34),
+        collide=True)  # totem cenowy
+    plane((fx + 4.5, 3.6, fz - 5.25), (2.8, 1.6), col=color.rgb32(20, 24, 30),
+          rotation=(0, 180, 0))
+    # dystrybutory z pistoletami i wężami
+    for i, dx in enumerate((-3.4, 3.4)):
+        box((fx + dx, 0.12, fz + 2), (2.6, 0.24, 1.4), col=color.rgb32(90, 94, 100))
+        pump = box((fx + dx, 1.05, fz + 2), (0.95, 1.9, 0.65),
+                   col=color.rgb32(225, 228, 232), collide=True)
+        box((fx + dx, 1.62, fz + 2.36), (0.7, 0.5, 0.06), col=color.rgb32(30, 120, 200))
+        screen = box((fx + dx, 1.62, fz + 2.4), (0.55, 0.36, 0.03),
+                     col=color.rgb32(140, 230, 255))
+        box((fx + dx - 0.55, 1.15, fz + 2), (0.14, 0.5, 0.3),
+            col=color.rgb32(30, 30, 34))                       # pistolet
+        for k in range(6):                                     # wąż
+            box((fx + dx - 0.62, 1.35 - k * 0.16, fz + 2 + 0.12 * math.sin(k)),
+                (0.07, 0.18, 0.07), col=color.rgb32(24, 24, 28))
+        if i == 0:
+            fuel_pump["pos"] = Vec3(fx + dx, 0, fz + 3.4)
+            fuel_pump["screen"] = screen
+    for dx in (-6.5, 6.5):                                     # pachołki
+        Entity(model=CYLINDER, position=(fx + dx, 0.35, fz + 6.5),
+               scale=(0.4, 0.7, 0.4), color=color.rgb32(245, 120, 30))
+
+
+def build_charger():
+    """Ładowarka EV: stanowiska z kablem i wtyczką, szyld, cena 1,80 zł/kWh.
+    Podłączanie kabla animacją, płatność kartą jak na myjni."""
+    cx, cz = CHARGER.x, CHARGER.z
+    plane((cx, 0.04, cz + 3), (13, 12), col=color.rgb32(105, 115, 122))
+    box((cx, 4.6, cz + 1), (12, 0.45, 8), col=color.rgb32(18, 110, 74))  # wiata
+    for dx in (-5.2, 5.2):
+        box((cx + dx, 2.2, cz + 4), (0.4, 4.4, 0.4), col=color.rgb32(230, 232, 236),
+            collide=True)
+    plane((cx, 5.5, cz + 5.1), (11, 1.6), texture=asset("sign_charger.png"),
+          rotation=(0, 180, 0))
+    box((cx, 2.0, cz - 4.5), (10, 4.0, 4), texture=asset("facade3.png"), collide=True)
+    plane((cx, 1.7, cz - 2.45), (8.5, 2.4), col=color.rgb32(110, 210, 200),
+          rotation=(0, 180, 0))
+    for i, dx in enumerate((-2.8, 2.8)):
+        box((cx + dx, 0.1, cz + 3.2), (3.4, 0.2, 5.6), col=color.rgb32(40, 90, 70))
+        stand = box((cx + dx, 1.0, cz + 0.6), (0.8, 2.0, 0.55),
+                    col=color.rgb32(235, 238, 240), collide=True)
+        box((cx + dx, 1.55, cz + 0.92), (0.58, 0.62, 0.05), col=color.rgb32(18, 110, 74))
+        screen = box((cx + dx, 1.6, cz + 0.96), (0.44, 0.44, 0.03),
+                     col=color.rgb32(150, 255, 205))
+        box((cx + dx + 0.52, 1.25, cz + 0.6), (0.16, 0.42, 0.24),
+            col=color.rgb32(24, 26, 30))                       # wtyczka
+        for k in range(7):                                     # kabel
+            box((cx + dx + 0.58, 1.45 - k * 0.17, cz + 0.6 + 0.14 * math.sin(k * 1.3)),
+                (0.08, 0.19, 0.08), col=color.rgb32(20, 60, 44))
+        if i == 0:
+            charger_stand["pos"] = Vec3(cx + dx, 0, cz + 2.0)
+            charger_stand["screen"] = screen
+    plane((cx, 0.06, cz + 7.5), (10, 2.2), col=color.rgb32(60, 220, 140), alpha=0.25)
+
+
+def near_fuel_station():
+    return dist2d(car.position, FUEL_STATION) < 13
+
+
+def near_charger():
+    return dist2d(car.position, CHARGER) < 13
+
+
+def near_fuel_pump():
+    return on_foot and fuel_pump and dist2d(player["root"].position,
+                                            fuel_pump["pos"]) < 4.2
+
+
+def near_charger_stand():
+    return on_foot and charger_stand and dist2d(player["root"].position,
+                                                charger_stand["pos"]) < 4.2
+
+
+# menu tankowania / ładowania (karta albo gotówka, jak automat myjni)
+energy_buttons = []
+energy_open = None   # "fuel" albo "charge"
+
+
+def close_energy():
+    global energy_open
+    energy_open = None
+    for b in energy_buttons:
+        b.enabled = False
+    energy_buttons.clear()
+    refresh_task_buttons()
+
+
+def open_energy(kind):
+    global energy_open
+    close_shop(); close_install(); close_neighbour(); close_wash(); close_bank()
+    energy_open = kind
+    if on_foot:
+        face_player_towards(fuel_pump["pos"] if kind == "fuel"
+                            else charger_stand["pos"])
+    refresh_task_buttons()
+    rebuild_energy()
+
+
+def rebuild_energy():
+    for b in energy_buttons:
+        b.enabled = False
+    energy_buttons.clear()
+    if not energy_open:
+        return
+    if energy_open == "fuel":
+        title = (f"STACJA BENZYNOWA — benzyna 6,50 zł/l\n"
+                 f"W baku: {state.fuel_liters:.0f} l   kasa: {state.money} zł")
+        options = [("Tankuj 10 l pistoletem — 65 zł (karta)", 10, "karta"),
+                   ("Tankuj 10 l pistoletem — 65 zł (gotówka)", 10, "gotowka"),
+                   ("Tankuj do pełna pistoletem (karta)", 99, "karta"),
+                   ("Tankuj do pełna pistoletem (gotówka)", 99, "gotowka")]
+        col = color.rgb32(180, 50, 40)
+    else:
+        title = (f"ŁADOWARKA EV — 1,80 zł/kWh\n"
+                 f"Bateria: {state.battery_pct:.0f}%  zasięg {state.range_km()} km"
+                 f"   kasa: {state.money} zł")
+        options = [("Ładuj +20 kWh kablem — 36 zł (karta)", 20, "karta"),
+                   ("Ładuj +20 kWh kablem — 36 zł (gotówka)", 20, "gotowka"),
+                   ("Ładuj do pełna kablem (karta)", 999, "karta"),
+                   ("Ładuj do pełna kablem (gotówka)", 999, "gotowka")]
+        col = color.rgb32(18, 110, 74)
+    energy_buttons.append(Button(text=title, scale=(0.58, 0.085), position=(0, 0.34),
+                                 color=col, text_color=color.white))
+    y = 0.24
+    for label, amount, payment in options:
+        energy_buttons.append(Button(
+            text=label, scale=(0.58, 0.055), position=(0, y),
+            color=color.rgb32(34, 44, 60), text_color=color.white,
+            on_click=lambda a=amount, p=payment: pay_energy(a, p)))
+        y -= 0.065
+    energy_buttons.append(Button(text="Zamknij (E)", scale=(0.58, 0.05),
+                                 position=(0, y - 0.01),
+                                 color=color.rgb32(60, 60, 72),
+                                 text_color=color.white, on_click=close_energy))
+
+
+def pay_energy(amount, payment):
+    """Animacja: pistolet do baku / kabel do auta + płatność kartą."""
+    kind = energy_open
+    close_energy()
+    if kind == "fuel":
+        label = "Wkładasz pistolet do baku i tankujesz..."
+        tool = "pistolet"
+    else:
+        label = "Podłączasz kabel ładowarki do auta..."
+        tool = "kabel"
+
+    def done():
+        if kind == "fuel":
+            ok, msg = state.refuel(amount, payment)
+            fuel_pump["screen"].color = color.rgb32(90, 230, 140)
+        else:
+            ok, msg = state.charge_battery(amount, payment)
+            charger_stand["screen"].color = color.rgb32(90, 230, 140)
+        play_sound("beep.wav")
+        show_message(msg, 6)
+        if ok:
+            persist()
+        refresh_hud()
+
+    start_action("energia", tool, label, 2.4, done)
+
+
+# ------------------------------------------------- silnik, biegi, kontrolki
+engine_on = False
+gear = "P"                 # automat: P R N D (klawisze 1-4 albo rolka myszy)
+gauge_test_until = 0.0     # animacja testu zegarów po starcie
+starter_until = 0.0        # kręcenie rozrusznikiem grata
+lights_on = False
+seatbelt_on = False
+indicator = None           # "left" / "right" / None
+wipers_on = False
+stall_timer = 0.0
+smoke_entities = []
+
+
+def start_engine():
+    """Przycisk START (klawisz I): test kontrolek i zegarów, grat czasem
+    nie odpala za pierwszym razem (rozrusznik kręci)."""
+    global engine_on, gauge_test_until, starter_until
+    if on_foot:
+        show_message("Najpierw wsiądź do auta (F), potem START (I).", 4)
+        return
+    if engine_on:
+        engine_on = False
+        car.speed = 0
+        show_message("Silnik wyłączony. Bieg P i hamulec ręczny (Spacja).", 4)
+        refresh_hud()
+        return
+    ok, msg = state.try_start_engine()
+    gauge_test_until = frame_count * 0.016 + 1.4
+    if not state.is_electric:
+        starter_until = frame_count * 0.016 + 1.1
+    show_message(("Test zegarów i kontrolek... " if ok else "") + msg, 6)
+    if ok:
+        engine_on = True
+        play_sound("beep.wav")
+    refresh_hud()
+
+
+def set_gear(target):
+    global gear
+    if on_foot:
+        return
+    ok, new_gear, msg = shift_gear(gear, target, car.speed * 3.6)
+    gear = new_gear
+    show_message(msg + "  Biegi: 1=P 2=R 3=N 4=D albo rolka myszy.", 3.5)
+    refresh_hud()
+
+
+def scroll_gear(direction):
+    order = ["P", "R", "N", "D"]
+    i = order.index(gear)
+    set_gear(order[max(0, min(3, i + direction))])
+
+
+def update_gauges(dt):
+    """Wskazówki, kontrolki i dym z wydechu grata."""
+    kmh = abs(car.speed) * 3.6
+    now = frame_count * 0.016
+    testing = now < gauge_test_until
+    cranking = now < starter_until
+    if testing:      # test: wskazówki lecą do końca i wracają
+        frac = 1 - abs(0.5 - (gauge_test_until - now) / 1.4) * 2
+        car.set_gauges(200 * frac, frac, 100 * frac, gear,
+                       {"left", "right", "lights", "handbrake", "doors",
+                        "seatbelt", "check", "temp"}, True)
+        return
+    if state.is_electric:
+        # moc: przyspieszanie +, hamowanie rekuperacja -
+        power = 0.5
+        if engine_on and abs(car.speed) > 0.5:
+            power = 0.5 + (0.42 if held_keys["w"] else
+                           -0.3 if held_keys["s"] or held_keys["space"] else 0.08)
+        second = power
+    else:
+        rpm = 0.0
+        if cranking:
+            rpm = 0.18 + 0.1 * math.sin(now * 30)   # rozrusznik kręci
+        elif engine_on:
+            rpm = 0.16 + min(0.75, kmh / 130) + (0.12 if held_keys["w"] else 0)
+        second = rpm
+    warnings = set()
+    blink = int(now * 2.2) % 2 == 0
+    if indicator == "left" and blink:
+        warnings.add("left")
+    if indicator == "right" and blink:
+        warnings.add("right")
+    if lights_on:
+        warnings.add("lights")
+    if held_keys["space"] or gear == "P":
+        warnings.add("handbrake")
+    if car.door_target != 0:
+        warnings.add("doors")
+    if engine_on and not seatbelt_on:
+        warnings.add("seatbelt")
+    if engine_on and state.current_car == "grat" \
+            and "naprawa_silnika" not in state.upgrades:
+        warnings.add("check")
+    if state.energy_pct() < LOW_ENERGY_PCT:
+        warnings.add("temp")
+    car.set_gauges(kmh, second, state.energy_pct(), gear, warnings, engine_on)
+    for lamp in car.headlights:
+        lamp.color = (color.rgb32(255, 255, 220) if lights_on
+                      else color.rgb32(255, 246, 200))
+    for i, lamp in enumerate(car.indicators):
+        side = "left" if i % 2 == 0 else "right"
+        lamp.color = (color.rgb32(255, 170, 30)
+                      if indicator == side and blink
+                      else color.rgb32(120, 70, 10))
+    # dym z wydechu grata (mniej po naprawie silnika)
+    if engine_on and not state.is_electric and frame_count % 6 == 0:
+        back = car.position - car.forward() * 2.6 + Vec3(0.55, 0.32, 0)
+        puff = Entity(model="sphere", position=back, scale=0.22,
+                      color=color.rgba32(120, 120, 125, 150))
+        smoke_entities.append([puff, 0.0])
+    for item in list(smoke_entities):
+        item[1] += dt
+        item[0].y += dt * 0.9
+        item[0].scale = 0.22 + item[1] * 0.55
+        if item[1] > 1.1:
+            item[0].enabled = False
+            smoke_entities.remove(item)
+
+
+# ------------------------------------------------- budowa auta od zera (wizual)
+build_car_root = None
+build_stage_entities = {}
+
+
+def build_build_car_visual():
+    """Auto w budowie w garażu: najpierw karoseria na kozłach, potem koła,
+    silnik itd. Etapy pokazują się po montażu."""
+    global build_car_root
+    gx, gz = GARAGE.x + 6.5, GARAGE.z - 3.5
+    build_car_root = Entity(position=(gx, 0, gz), rotation_y=90)
+    plane((gx, 0.05, gz), (7, 5), col=color.rgb32(70, 90, 120), alpha=0.35)
+    stages = {}
+    body = Entity(parent=build_car_root, enabled=False)
+    box((0, 0.85, 0), (1.9, 0.62, 4.6), col=color.rgb32(70, 170, 90), parent=body)
+    box((0, 1.35, -0.25), (1.7, 0.55, 2.3), col=color.rgb32(60, 150, 80), parent=body)
+    for dx in (-0.8, 0.8):   # kozły pod karoserią
+        for dz in (-1.6, 1.6):
+            box((dx, 0.28, dz), (0.22, 0.56, 0.22), col=color.rgb32(200, 90, 30),
+                parent=body)
+    stages["karoseria"] = body
+    susp = Entity(parent=build_car_root, enabled=False)
+    for dx in (-0.85, 0.85):
+        box((dx, 0.45, 1.55), (0.18, 0.5, 0.18), col=color.rgb32(240, 200, 40), parent=susp)
+        box((dx, 0.45, -1.55), (0.18, 0.5, 0.18), col=color.rgb32(240, 200, 40), parent=susp)
+    stages["zawieszenie"] = susp
+    wheels = Entity(parent=build_car_root, enabled=False)
+    for dx, dz in ((-0.92, 1.55), (0.92, 1.55), (-0.92, -1.55), (0.92, -1.55)):
+        Entity(parent=wheels, model=CYLINDER, position=(dx, 0.42, dz),
+               rotation=(0, 0, 90), scale=(0.84, 0.34, 0.84),
+               color=color.rgb32(24, 24, 27))
+        Entity(parent=wheels, model=CYLINDER, position=(dx, 0.42, dz),
+               rotation=(0, 0, 90), scale=(0.52, 0.37, 0.52),
+               color=color.rgb32(195, 200, 208))
+        for k in range(5):   # śruby
+            a = 2 * math.pi * k / 5
+            Entity(parent=wheels, model=CYLINDER,
+                   position=(dx + (0.2 if dx > 0 else -0.2),
+                             0.42 + 0.08 * math.cos(a), dz + 0.08 * math.sin(a)),
+                   rotation=(0, 0, 90), scale=(0.05, 0.05, 0.05),
+                   color=color.rgb32(90, 95, 105))
+    stages["kola"] = wheels
+    brakes = Entity(parent=build_car_root, enabled=False)
+    for dx, dz in ((-0.92, 1.55), (0.92, 1.55), (-0.92, -1.55), (0.92, -1.55)):
+        box((dx, 0.6, dz - 0.18), (0.16, 0.22, 0.18), col=color.rgb32(220, 40, 40),
+            parent=brakes)
+    stages["hamulce"] = brakes
+    engine = Entity(parent=build_car_root, enabled=False)
+    box((0, 0.95, 1.75), (1.25, 0.55, 1.05), col=color.rgb32(52, 56, 64), parent=engine)
+    box((0, 1.3, 1.75), (0.9, 0.18, 0.8), col=color.rgb32(200, 60, 40), parent=engine)
+    stages["silnik"] = engine
+    gearbox = Entity(parent=build_car_root, enabled=False)
+    box((0, 0.55, 0.9), (0.6, 0.45, 0.9), col=color.rgb32(150, 155, 162), parent=gearbox)
+    stages["skrzynia"] = gearbox
+    cooling = Entity(parent=build_car_root, enabled=False)
+    box((0, 0.85, 2.32), (1.5, 0.65, 0.12), col=color.rgb32(40, 90, 160), parent=cooling)
+    stages["chlodnica"] = cooling
+    exhaust = Entity(parent=build_car_root, enabled=False)
+    box((0.5, 0.3, -1.2), (0.16, 0.16, 2.4), col=color.rgb32(160, 165, 172), parent=exhaust)
+    stages["wydech"] = exhaust
+    battery = Entity(parent=build_car_root, enabled=False)
+    box((-0.6, 0.95, 2.0), (0.42, 0.3, 0.32), col=color.rgb32(26, 26, 30), parent=battery)
+    stages["akumulator"] = battery
+    interior = Entity(parent=build_car_root, enabled=False)
+    for dx in (-0.44, 0.44):
+        box((dx, 0.85, -0.2), (0.62, 0.5, 0.62), col=color.rgb32(52, 56, 68),
+            parent=interior)
+    box((0, 1.15, 0.95), (1.7, 0.35, 0.35), col=color.rgb32(32, 34, 42), parent=interior)
+    stages["wnetrze"] = interior
+    lights = Entity(parent=build_car_root, enabled=False)
+    for dx in (-0.62, 0.62):
+        box((dx, 0.9, 2.34), (0.52, 0.18, 0.08), col=color.rgb32(255, 246, 200),
+            parent=lights)
+    box((0, 0.95, -2.34), (1.7, 0.14, 0.08), col=color.rgb32(255, 40, 50), parent=lights)
+    stages["swiatla"] = lights
+    glass = Entity(parent=build_car_root, enabled=False)
+    box((0, 1.38, -0.25), (1.74, 0.58, 2.34), col=color.rgb32(90, 160, 200), parent=glass)
+    stages["szyby"] = glass
+    build_stage_entities.update(stages)
+    refresh_build_visual()
+
+
+def refresh_build_visual():
+    for stage, ent in build_stage_entities.items():
+        ent.enabled = stage in state.build_done
+
+
+def near_build_car():
+    return (on_foot and build_car_root is not None
+            and dist2d(player["root"].position, build_car_root.position) < 5.5)
+
+
+def assemble_next_stage():
+    """Montaż kolejnego etapu budowy narzędziami (animacja + logika)."""
+    stage = state.next_build_stage()
+    if stage is None:
+        show_message("Auto od zera jest zbudowane! Wsiądź klawiszem C w garażu.", 5)
+        return
+    part_id = next((pid for pid in state.build_parts
+                    if BUILD_PARTS[pid]["stage"] == stage), None)
+    tool = BUILD_PARTS[part_id]["tools"][0] if part_id else "klucze"
+    face_player_towards(build_car_root.position)
+
+    def done():
+        ok, msg = state.assemble_build_stage()
+        show_message(msg, 7)
+        refresh_build_visual()
+        if ok:
+            burst_sparks(build_car_root.position + Vec3(0, 1.2, 0))
+            persist()
+        refresh_hud()
+
+    start_action("montaz", tool,
+                 f"Montujesz etap: {BUILD_STAGE_NAMES[stage]}...", 2.2, done)
+
+
+def mount_conversion(conversion_id):
+    """Montaż przeróbki etapami narzędziami (3 kroki), potem praca/sprzedaż."""
+    conv = CONVERSIONS[conversion_id]
+    steps = [("Przygotowujesz auto i części przeróbki...", "lewarek"),
+             (f"Montujesz: {conv['type']}...", conv["tools"][0]),
+             ("Dokręcasz śruby i sprawdzasz przeróbkę...", "klucze")]
+    place_player_beside_car()
+    face_player_towards(car.position)
+
+    def run_step(i):
+        if i >= len(steps):
+            ok, msg = state.buy_conversion(conversion_id)
+            show_message(msg, 8)
+            if ok:
+                persist()
+            refresh_hud()
+            return
+        label, tool = steps[i]
+        start_action("montaz", tool, label, 1.6, lambda: run_step(i + 1))
+
+    run_step(0)
+
+
+# ------------------------------------------------- mega sklep: wnętrze z półkami
+shop_shelves = []      # {pos, action, dept, name, price}
+shop_cashier = {}      # kasjer: pozycja, osoba, chmurka
+carried_item = None    # część niesiona z półki (jeszcze niezapłacona)
+carry_crate = None
+chase_active = False   # policja ściga po kradzieży
+chase_escape_timer = 0.0
+alarm_light = None
+
+
+def _shelf_item_visual(parent, action, x, y, z):
+    """Widoczna część na półce: silnik, koło, fotel, karoseria, narzędzie..."""
+    kind, _, ident = action.partition(":")
+    if "silnik" in ident or ident == "silnik":
+        box((x, y, z), (0.72, 0.42, 0.55), col=color.rgb32(52, 56, 64), parent=parent)
+        box((x, y + 0.28, z), (0.55, 0.14, 0.42), col=color.rgb32(200, 60, 40), parent=parent)
+    elif "kola" in ident or ident == "opony":
+        Entity(parent=parent, model=CYLINDER, position=(x, y + 0.1, z),
+               rotation=(90, 0, 0), scale=(0.62, 0.24, 0.62),
+               color=color.rgb32(24, 24, 27))
+        Entity(parent=parent, model=CYLINDER, position=(x, y + 0.1, z + 0.13),
+               rotation=(90, 0, 0), scale=(0.36, 0.04, 0.36),
+               color=color.rgb32(195, 200, 208))
+    elif "wnetrze" in ident:
+        box((x, y, z), (0.55, 0.18, 0.55), col=color.rgb32(52, 56, 68), parent=parent)
+        box((x, y + 0.32, z - 0.22), (0.55, 0.6, 0.14), col=color.rgb32(52, 56, 68),
+            parent=parent)
+    elif "karoseria" in ident:
+        box((x, y + 0.05, z), (0.95, 0.34, 0.6), col=color.rgb32(70, 150, 90), parent=parent)
+        box((x, y + 0.36, z), (0.7, 0.3, 0.5), col=color.rgb32(60, 130, 80), parent=parent)
+    elif "hamulce" in ident or "zawieszenie" in ident:
+        Entity(parent=parent, model=CYLINDER, position=(x, y + 0.08, z),
+               rotation=(90, 0, 0), scale=(0.5, 0.08, 0.5),
+               color=color.rgb32(160, 165, 172))
+        box((x + 0.2, y + 0.22, z + 0.06), (0.16, 0.2, 0.12),
+            col=color.rgb32(220, 40, 40), parent=parent)
+    elif kind == "tool":
+        box((x, y, z), (0.6, 0.3, 0.4), col=color.rgb32(220, 140, 30), parent=parent)
+        box((x, y + 0.2, z), (0.4, 0.1, 0.08), col=color.rgb32(40, 40, 44), parent=parent)
+    elif "blacharka" in ident:
+        for dx, c in ((-0.22, (200, 40, 40)), (0, (40, 90, 200)), (0.22, (240, 200, 40))):
+            Entity(parent=parent, model=CYLINDER, position=(x + dx, y + 0.05, z),
+                   scale=(0.2, 0.42, 0.2), color=color.rgb32(*c))
+    else:
+        box((x, y, z), (0.58, 0.4, 0.45), col=color.rgb32(90, 130, 180), parent=parent)
+
+
+def build_shop_interior():
+    """Mega sklep w środku: hala, półki, działy z szyldami, części na
+    półkach, kasa z kasjerem. Gracz chodzi pieszo FPP, bierze część (E),
+    niesie do kasy i płaci kartą/gotówką — albo kradnie (alarm!)."""
+    global carry_crate, alarm_light
+    sx, sz = SHOP.x, -20
+    # podłoga i sufit hali
+    plane((sx, 0.06, sz), (19.6, 11.6), col=color.rgb32(205, 210, 216))
+    box((sx, 6.4, sz), (19.6, 0.18, 11.6), col=color.rgb32(238, 240, 244))
+    for dx in (-6, 0, 6):
+        for dz in (-3, 2):
+            box((sx + dx, 6.28, sz + dz), (3.2, 0.08, 1.1),
+                col=color.rgb32(255, 246, 205))
+    PointLight(position=(sx, 5.4, sz), color=color.rgb32(255, 244, 220))
+    # półki z działami: 2 rzędy × 4 działy
+    dept_items = {d: [a for dept, a in SHOP_SHELF_ITEMS if dept == d]
+                  for d in SHOP_DEPARTMENTS}
+    for i, dept in enumerate(SHOP_DEPARTMENTS):
+        row, col_i = divmod(i, 4)
+        cx = sx - 7.2 + col_i * 4.8
+        cz = sz + 1.8 - row * 4.6
+        # regał: boki, plecy, 3 półki
+        for dx in (-2.1, 2.1):
+            box((cx + dx, 1.7, cz), (0.16, 3.4, 1.1), col=color.rgb32(70, 76, 88),
+                collide=True)
+        box((cx, 1.7, cz - 0.52), (4.4, 3.4, 0.1), col=color.rgb32(175, 185, 198))
+        for level_y in (0.45, 1.55, 2.65):
+            box((cx, level_y, cz), (4.4, 0.12, 1.1), col=color.rgb32(150, 158, 170))
+        box((cx, 3.55, cz), (4.4, 0.14, 1.1), col=color.rgb32(24, 62, 110))
+        plane((cx, 3.98, cz + 0.2), (4.2, 0.85), texture=asset(f"sign_dept_{i}.png"),
+              rotation=(0, 180, 0))   # szyld działu
+        colliders.append((cx, cz, 2.2, 0.62))
+        items = dept_items.get(dept, [])
+        # półki pełne części (wizualnie), kupowalne akcje poniżej
+        for j in range(9):
+            action = items[j % len(items)] if items else "tool:mlotek"
+            level_y = (0.72, 1.82, 2.92)[j // 3]
+            ix = cx - 1.35 + (j % 3) * 1.35
+            _shelf_item_visual(scene, action, ix, level_y, cz + 0.18)
+        for j, action in enumerate(items):
+            name, price = shelf_item_info(action)
+            shop_shelves.append({"pos": Vec3(cx, 0, cz + 1.35), "action": action,
+                                 "dept": dept, "name": name, "price": price})
+    # kasa przy wejściu: lada, kasjer z chmurką, szyld KASA, alarm
+    kx, kz = sx + 6.8, sz + 4.4
+    box((kx, 0.55, kz), (3.6, 1.1, 1.0), col=color.rgb32(24, 92, 60), collide=True)
+    box((kx, 1.16, kz), (3.8, 0.12, 1.2), col=color.rgb32(230, 232, 236))
+    box((kx - 1.1, 1.5, kz), (0.65, 0.55, 0.08), col=color.rgb32(24, 30, 40))
+    box((kx - 1.1, 1.5, kz + 0.06), (0.52, 0.42, 0.03), col=color.rgb32(140, 230, 255))
+    box((kx + 0.9, 1.32, kz + 0.3), (0.4, 0.22, 0.3), col=color.rgb32(30, 30, 34))
+    plane((kx, 3.1, kz + 0.4), (3.2, 1.0), texture=asset("sign_kasa.png"),
+          rotation=(0, 180, 0))
+    alarm_light = box((kx, 4.3, kz), (0.5, 0.35, 0.5), col=color.rgb32(120, 30, 30))
+    cashier = make_person(color.rgb32(24, 110, 70), color.rgb32(40, 44, 54),
+                          color.rgb32(90, 55, 30))
+    cashier["root"].position = Vec3(kx, 0, kz - 1.15)
+    cashier["root"].rotation_y = 0
+    bubble = make_bubble()
+    bubble["root"].position = Vec3(kx, 3.15, kz - 1.15)
+    set_bubble(bubble, "Dzień dobry! Zapraszam do kasy.")
+    shop_cashier.update({"pos": Vec3(kx, 0, kz + 1.5), "person": cashier,
+                         "bubble": bubble})
+    # skrzynia niesiona przed sobą po wzięciu części z półki
+    carry_crate = box((0, -5, 0), (0.85, 0.62, 0.85), col=color.rgb32(190, 140, 80))
+    box((0, 0.36, 0), (0.92, 0.1, 0.92), col=color.rgb32(150, 105, 55),
+        parent=carry_crate)
+    carry_crate.enabled = False
+
+
+def inside_shop(pos=None):
+    pos = pos or player["root"].position
+    return abs(pos.x - SHOP.x) < 9.8 and -26 < pos.z < -13.8
+
+
+def near_shelf_item():
+    if not on_foot or carried_item:
+        return None
+    best, best_d = None, 3.2
+    for item in shop_shelves:
+        d = dist2d(player["root"].position, item["pos"])
+        if d < best_d:
+            best, best_d = item, d
+    return best
+
+
+def near_checkout():
+    return (on_foot and shop_cashier
+            and dist2d(player["root"].position, shop_cashier["pos"]) < 3.4)
+
+
+def take_from_shelf(item):
+    """Bierzesz część z półki i niesiesz ją przed sobą do kasy.
+    UWAGA: wyjście bez płacenia = kradzież, alarm i policja!"""
+    global carried_item
+    carried_item = item["action"]
+    carry_crate.enabled = True
+    show_message(f"Niesiesz: {item['name']} ({item['price']} zł, dział "
+                 f"{item['dept']}). Idź do KASY i zapłać (E). UWAGA: wyjście "
+                 "ze sklepu bez płacenia to KRADZIEŻ — alarm, policja "
+                 "i komornik!", 8)
+    set_bubble(shop_cashier["bubble"], "Zapraszam do kasy!")
+
+
+checkout_buttons = []
+checkout_open = False
+
+
+def close_checkout():
+    global checkout_open
+    checkout_open = False
+    for b in checkout_buttons:
+        b.enabled = False
+    checkout_buttons.clear()
+    refresh_task_buttons()
+
+
+def open_checkout():
+    global checkout_open
+    if not carried_item:
+        show_message("Kasjer: najpierw weź część z półki (E przy regale), "
+                     "potem przyjdź do kasy.", 5)
+        set_bubble(shop_cashier["bubble"], "Najpierw weź część z półki!")
+        return
+    close_shop(); close_install(); close_neighbour(); close_wash(); close_bank()
+    close_energy()
+    checkout_open = True
+    face_player_towards(shop_cashier["pos"])
+    refresh_task_buttons()
+    rebuild_checkout()
+
+
+def rebuild_checkout():
+    for b in checkout_buttons:
+        b.enabled = False
+    checkout_buttons.clear()
+    if not checkout_open or not carried_item:
+        return
+    name, price = shelf_item_info(carried_item)
+    checkout_buttons.append(Button(
+        text=f"KASA — {name}: {price} zł   twoja kasa: {state.money} zł\nJak płacisz?",
+        scale=(0.58, 0.085), position=(0, 0.32),
+        color=color.rgb32(16, 92, 52), text_color=color.white))
+    for label, payment, y in (("Zapłać KARTĄ zbliżeniową", "karta", 0.225),
+                              ("Zapłać GOTÓWKĄ", "gotowka", 0.155),
+                              ("Odłóż część na półkę", "odloz", 0.085)):
+        checkout_buttons.append(Button(
+            text=label, scale=(0.58, 0.055), position=(0, y),
+            color=color.rgb32(34, 44, 60), text_color=color.white,
+            on_click=lambda p=payment: pay_checkout(p)))
+
+
+def pay_checkout(payment):
+    global carried_item
+    if payment == "odloz":
+        carried_item = None
+        carry_crate.enabled = False
+        close_checkout()
+        show_message("Odłożyłeś część z powrotem na półkę.", 4)
+        return
+    action = carried_item
+    close_checkout()
+
+    def done():
+        global carried_item
+        ok, msg = state.pay_at_checkout(action, payment)
+        show_message(msg, 7)
+        set_bubble(shop_cashier["bubble"],
+                   "Dziękujemy za zakupy!" if ok else msg)
+        if ok:
+            carried_item = None
+            carry_crate.enabled = False
+            play_sound("beep.wav")
+            persist()
+        refresh_hud()
+
+    start_action("platnosc", "karta" if payment == "karta" else None,
+                 "Płacisz przy kasie...", 1.8, done)
+
+
+def trigger_steal():
+    """Wyszedłeś ze sklepu z częścią bez płacenia: alarm + pościg policji."""
+    global carried_item, chase_active, chase_escape_timer
+    action = carried_item
+    carried_item = None
+    carry_crate.enabled = False
+    ok, msg = state.steal_item(action)
+    show_message(msg, 10)
+    set_bubble(shop_cashier["bubble"], "ALARM! Złodziej! Wzywam policję!")
+    if ok:
+        chase_active = True
+        chase_escape_timer = 0.0
+        globals()["police_alert"] = 30
+        play_sound("beep.wav")
+        persist()
+    refresh_hud()
+
 build_city()
 workbench = build_garage()
 build_shop()
+build_shop_interior()
 build_car_wash()
 build_hazards()
 build_neighbours()
 build_bank()
+build_fuel_station()
+build_charger()
 car = Car(Vec3(GARAGE.x, 0, GARAGE.z + 1))
 car.show_part(state.installed_part)
+car.set_model(state.current_car, state.car_color, state.car_dirty, state.upgrades)
+build_build_car_visual()
 workbench.enabled = state.workbench_placed
 # zaparkowane auta dla klimatu miasta
 for px, pz, ry, c in [(-18, -6.2, 90, color.rgb32(60, 90, 170)),
@@ -848,9 +1998,11 @@ def ui_text(txt, pos, scale=1.0, col=color.white, origin=(-0.5, 0.5), wrap=0):
 hud_money = ui_text("", (-0.86, 0.47), 1.25, color.yellow)
 hud_objective = ui_text("", (-0.86, 0.415), 0.95, color.white, wrap=62)
 hud_controls = ui_text(
-    "Myszka: rozglądanie FPP • WASD: jazda/chodzenie • V/F5: widok • "
-    "F: wysiądź/wsiądź • E: sklep/montaż/zapukaj/automat/bank • "
-    "J: dostawa • H: pomoc • C: auto • R: garaż • Esc: myszka/wyjście",
+    "I: START silnika • 1-4/rolka: biegi P R N D • WASD: jazda/chodzenie • "
+    "V/F5: widok • F: wysiądź/wsiądź • E: sklep/montaż/bank/stacja/ładowarka • "
+    "J: praca/kontrakt • Q/Z,X: kierunkowskazy • L: światła • B: pasy • "
+    "K: maska • T: bagażnik • G: klakson • Y: wycieraczki • "
+    "H: pomoc • C: auto • R: garaż • Esc: myszka/wyjście",
     (-0.86, -0.47), 0.72, color.rgb32(230, 238, 248))
 hud_view = ui_text("", (0.58, -0.30), 0.95, color.rgb32(160, 230, 255))
 crosshair = Entity(parent=camera.ui, model="quad", scale=(0.008, 0.008),
@@ -859,7 +2011,7 @@ hud_message = ui_text("", (-0.86, -0.34), 1.0, color.rgb32(255, 236, 160), wrap=
 hud_arrow = Text(text="", parent=camera.ui, position=(0, 0.34), scale=2.6,
                  color=color.yellow, origin=(0, 0))
 hud_prompt = ui_text("", (-0.86, -0.27), 1.1, color.green)
-hud_speed = ui_text("", (0.60, -0.40), 1.35, color.white)
+hud_speed = ui_text("", (0.47, -0.38), 1.15, color.white)
 # pasek postępu czynności (montaż, praca, kopanie, mycie, płatność kartą)
 progress_bg = Entity(parent=camera.ui, model="quad", position=(0, -0.20),
                      scale=(0.46, 0.045), color=color.rgba32(20, 24, 34, 220),
@@ -885,6 +2037,8 @@ dot_car, dot_shop, dot_garage, dot_target = (map_dot(color.red, 0.018),
 dot_police = map_dot(color.rgb32(60, 120, 255), 0.018)
 dot_wash = map_dot(color.cyan, 0.018)
 dot_bank = map_dot(color.rgb32(60, 220, 140), 0.018)
+dot_fuel = map_dot(color.rgb32(255, 90, 60), 0.018)
+dot_charger = map_dot(color.rgb32(120, 255, 170), 0.018)
 dot_neighbours = [map_dot(color.rgb32(200, 120, 255)) for _ in NEIGHBOURS]
 
 
@@ -930,17 +2084,29 @@ def refresh_hud():
         debt += (f"   POŻYCZKA: {state.loan_remaining} zł do spłaty, "
                  f"termin za {state.loan_days_left} dni gry")
     clean = "BRUDNE (myjnia!)" if state.car_dirty else "czyste"
+    if state.wanted_level:
+        debt += f"   POSZUKIWANY poz. {state.wanted_level} (komornik!)"
     hud_money.text = (f"Kasa: {state.money} zł   Poziom {state.level} "
                       f"(XP {state.xp}/{state.level * 100})   "
                       f"Auto: {CARS[state.current_car]['name']} "
                       f"{CAR_COLORS[state.car_color]['name']}, {clean}{debt}")
-    hud_objective.text = "\n".join(textwrap.wrap("Cel: " + state.objective_text(), 76))
+    contract = state.current_contract()
+    conv = CONVERSIONS.get(state.conversion_id or "")
+    extra = (f"Kontrakt (bez końca): {contract['name']} — {contract['pay']} zł (J)"
+             + (f" • Przeróbka: {conv['type']} (praca J: +{conv['job_pay']} zł)"
+                if conv else ""))
+    hud_objective.text = "\n".join(textwrap.wrap(
+        "Cel: " + state.objective_text() + "  " + extra, 76))
     hud_view.text = ("Widok: FPP (pierwsza osoba)\nV/F5 — widok zza auta"
                      if view_mode == VIEW_FPP else
                      "Widok: zza auta/postaci\nV/F5 — widok FPP")
     workbench.enabled = state.workbench_placed
-    car.show_part(state.installed_part)
-    car.set_model(state.current_car, state.car_color, state.car_dirty)
+    conv = CONVERSIONS.get(state.conversion_id or "")
+    visual = conv["visual"] if conv else state.installed_part
+    car.show_part(visual if visual in ("plug", "neon", "teren") else None)
+    car.conversion_sign.enabled = bool(conv and conv["visual"] == "sign")
+    car.set_model(state.current_car, state.car_color, state.car_dirty,
+                  state.upgrades)
 
 
 # przyciski wyboru zadania (prawa strona)
@@ -984,7 +2150,7 @@ def choose_task(tid):
 def any_menu_open():
     """Menu z przyciskami: myszka musi być wolna do klikania."""
     return bool(shop_open or install_open or neighbour_open is not None
-                or wash_open or bank_open or task_buttons)
+                or wash_open or bank_open or energy_open or checkout_open or task_buttons)
 
 
 def update_mouse_lock():
@@ -1235,13 +2401,14 @@ def enter_car():
         car.open_driver_door(False)
         player["root"].enabled = False
         globals()["on_foot"] = False
-        show_message("Jesteś w aucie. Jedziesz WASD.", 3)
+        show_message("Jesteś w aucie. START silnika: I, biegi P R N D: 1-4/rolka, jazda WASD.", 5)
 
     start_action("wsiadanie", None, "Otwierasz drzwi auta...", 0.7, sit)
 
 
 def near_on_foot_zone():
-    return (near_car_wash() or near_neighbour() is not None
+    return (near_car_wash() or near_neighbour() is not None or near_bank()
+            or near_fuel_station() or near_charger() or near_shop()
             or state.stuck_kind or near_garage())
 
 
@@ -1256,7 +2423,7 @@ def toggle_foot():
         show_message("Najpierw zatrzymaj auto, potem wysiadaj (F).", 3.5)
         return
     if not near_on_foot_zone():
-        show_message("Wysiąść możesz przy myjni, domu sąsiada albo w garażu (F).", 4)
+        show_message("Wysiąść możesz przy banku, myjni, stacji, ładowarce, domu sąsiada albo w garażu (F).", 4)
         return
     exit_car()
 
@@ -1264,6 +2431,10 @@ def toggle_foot():
 # ------------------------------------------------------------------ sklep
 shop_buttons = []
 shop_page = 0
+shop_tab = "sklep"        # sklep / przerobki / budowa
+shop_category = ""        # kategoria przeróbek (pusta = wszystkie)
+shop_query = ""           # wyszukiwarka przeróbek
+shop_search_field = None
 
 
 def close_shop():
@@ -1272,6 +2443,8 @@ def close_shop():
     for b in shop_buttons:
         b.enabled = False
     shop_buttons.clear()
+    if shop_search_field is not None:
+        shop_search_field.enabled = False
     refresh_task_buttons()
 
 
@@ -1291,7 +2464,28 @@ def rebuild_shop():
     if not shop_open:
         return
     items = []
-    if not state.has_workbench and not state.workbench_placed:
+    if shop_tab == "przerobki":
+        # katalog ponad 100 przeróbek: kategorie + wyszukiwanie
+        for conv in search_conversions(shop_query, shop_category):
+            mark = " ✓MASZ" if state.conversion_id == conv["id"] else ""
+            items.append((f"{conv['name']} [{conv['category']}] — {conv['price']} zł, "
+                          f"poz. {conv['level']}, praca: {conv['job']} "
+                          f"+{conv['job_pay']} zł{mark}",
+                          f"conversion:{conv['id']}"))
+    elif shop_tab == "budowa":
+        # części do budowy auta od zera
+        for pid, part in BUILD_PARTS.items():
+            owned = " ✓KUPIONE" if pid in state.build_parts else ""
+            done = " ✓ZAMONTOWANE" if part["stage"] in state.build_done else ""
+            tools = ", ".join(TOOLS[t]["name"] for t in part["tools"])
+            items.append((f"{part['name']} — {part['price']} zł, poz. {part['level']}, "
+                          f"narzędzia: {tools}{owned}{done}", f"buildpart:{pid}"))
+        stage = state.next_build_stage()
+        items.append((f"Etapy budowy: {len(state.build_done)}/{len(BUILD_STAGES)}"
+                      + (f", następny: {BUILD_STAGE_NAMES[stage]} "
+                         "(montaż E przy aucie w garażu)" if stage
+                         else " — AUTO GOTOWE!"), "info"))
+    elif not state.has_workbench and not state.workbench_placed:
         items.append((f"Stół warsztatowy — {WORKBENCH_PRICE} zł", "bench"))
     missing_basic = [t for t in BASIC_TOOLS if t not in state.tools]
     if missing_basic:
@@ -1309,7 +2503,7 @@ def rebuild_shop():
             items.append((f"Ulepszenie: {up['name']} ({up['desc']}) — {up['price']} zł",
                           f"upgrade:{uid}"))
     for cid, c in CARS.items():
-        if cid not in state.owned_cars:
+        if cid in ("volt", "pickup", "gt") and cid not in state.owned_cars:
             items.append((f"AUTO: {c['name']} ({c['desc']}) — {c['price']} zł",
                           f"car:{cid}"))
     if state.fine_debt > 0:
@@ -1327,18 +2521,57 @@ def rebuild_shop():
     if state.installed_part and not state.current_task:
         t = TASKS[state.installed_part]
         items.append((f"Sprzedaj: {t['part']} — +{t['part_price'] // 2} zł", "sell"))
-    title = Button(text=f"SKLEP AUTO-CZĘŚCI   {state.money} zł   (E = zamknij)",
-                   scale=(0.52, 0.055), position=(0, 0.34),
+    titles = {"sklep": "SKLEP AUTO-CZĘŚCI",
+              "przerobki": f"KATALOG PRZERÓBEK ({len(CONVERSIONS)} opcji)",
+              "budowa": "BUDOWA AUTA OD ZERA — części"}
+    title = Button(text=f"{titles[shop_tab]}   {state.money} zł   (E = zamknij)",
+                   scale=(0.62, 0.055), position=(0, 0.40),
                    color=color.rgb32(16, 92, 52), text_color=color.white)
     shop_buttons.append(title)
+    for i, (tab, label) in enumerate((("sklep", "Sklep"),
+                                      ("przerobki", "Przeróbki 100+"),
+                                      ("budowa", "Budowa od zera"))):
+        b = Button(text=("▶ " if shop_tab == tab else "") + label,
+                   scale=(0.2, 0.045), position=(-0.21 + i * 0.21, 0.345),
+                   color=color.rgb32(30, 130, 80) if shop_tab == tab
+                   else color.rgb32(52, 60, 74),
+                   text_color=color.white,
+                   on_click=lambda t=tab: shop_set_tab(t))
+        shop_buttons.append(b)
+    if shop_tab == "przerobki":
+        cats = [""] + CONVERSION_CATEGORIES
+        for i, cat in enumerate(cats):
+            label = cat or "Wszystkie"
+            b = Button(text=("▶ " if shop_category == cat else "") + label,
+                       scale=(0.125, 0.04),
+                       position=(-0.375 + i * 0.125, 0.295),
+                       color=color.rgb32(30, 100, 160) if shop_category == cat
+                       else color.rgb32(52, 60, 74),
+                       text_color=color.white,
+                       on_click=lambda c=cat: shop_set_category(c))
+            shop_buttons.append(b)
+        global shop_search_field
+        if shop_search_field is None:
+            shop_search_field = InputField(default_value="",
+                                          position=(-0.14, 0.245),
+                                          scale=(0.34, 0.045))
+        shop_search_field.enabled = True
+        shop_search_field.text = shop_query
+        b = Button(text="Szukaj przeróbki", scale=(0.2, 0.045),
+                   position=(0.2, 0.245), color=color.rgb32(30, 100, 160),
+                   text_color=color.white, on_click=shop_search)
+        shop_buttons.append(b)
+    elif shop_search_field is not None:
+        shop_search_field.enabled = False
     global shop_page
     pages = max(1, (len(items) + 7) // 8)
     shop_page = max(0, min(shop_page, pages - 1))
-    y = 0.27
+    y = 0.19 if shop_tab == "przerobki" else 0.27
     for label, action in items[shop_page * 8:(shop_page + 1) * 8]:
-        b = Button(text=label, scale=(0.52, 0.052), position=(0, y),
+        b = Button(text=label, scale=(0.66, 0.052), position=(0, y),
                    color=color.rgb32(34, 44, 60), text_color=color.white,
                    on_click=lambda a=action: shop_buy(a))
+        b.text_entity.scale = 0.78
         shop_buttons.append(b)
         y -= 0.062
     if not items:
@@ -1352,6 +2585,27 @@ def rebuild_shop():
                        color=color.rgb32(70, 70, 84), text_color=color.white,
                        on_click=lambda d=delta: shop_turn_page(d))
             shop_buttons.append(b)
+
+
+def shop_set_tab(tab):
+    global shop_tab, shop_page
+    shop_tab = tab
+    shop_page = 0
+    rebuild_shop()
+
+
+def shop_set_category(cat):
+    global shop_category, shop_page
+    shop_category = cat
+    shop_page = 0
+    rebuild_shop()
+
+
+def shop_search():
+    global shop_query, shop_page
+    shop_query = shop_search_field.text.strip() if shop_search_field else ""
+    shop_page = 0
+    rebuild_shop()
 
 
 def shop_turn_page(delta):
@@ -1385,6 +2639,26 @@ def shop_buy(action):
         ok, msg = state.wash_car()
     elif action.startswith("repaint:"):
         ok, msg = state.repaint(action[8:])
+    elif action.startswith("conversion:"):
+        cid = action[11:]
+        conv = CONVERSIONS[cid]
+        # sprawdź warunki przed animacją montażu etapami
+        if conv["car"] != state.current_car:
+            show_message(f"Ta przeróbka jest na {CARS[conv['car']]['name']}, "
+                         f"a jedziesz {CARS[state.current_car]['name']}. "
+                         "Przesiądź się w garażu (C) albo wybierz inną.", 6)
+            return
+        if state.level < conv["level"] or state.money < conv["price"]:
+            show_message(f"Przeróbka wymaga poziomu {conv['level']} "
+                         f"i {conv['price']} zł.", 5)
+            return
+        close_shop()
+        mount_conversion(cid)
+        return
+    elif action.startswith("buildpart:"):
+        ok, msg = state.buy_build_part(action[10:])
+    elif action == "info":
+        ok, msg = True, "Części montujesz etapami w garażu: podejdź pieszo do auta w budowie i naciśnij E."
     else:
         ok, msg = False, "?"
     show_message(msg, 5)
@@ -2215,11 +3489,23 @@ def repay_bank(amount):
 
 
 def near_bank_window():
-    return on_foot and dist2d(player["root"].position, bank_clerk["pos"]) < 4.2
+    """Przy ladzie W ŚRODKU banku (nie przez ścianę z zewnątrz)."""
+    pos = player["root"].position
+    return (on_foot and inside_bank()
+            and dist2d(pos, bank_clerk["pos"]) < 3.4)
+
+
+def inside_bank():
+    pos = player["root"].position
+    return (abs(pos.x - BANK.x) < 7.6 and BANK.z - 5.2 < pos.z < BANK.z + 5.5)
+
+
+def near_bank_door():
+    return on_foot and dist2d(player["root"].position, bank_clerk["door"]) < 4.5
 
 
 def near_bank():
-    return dist2d(car.position, BANK) < 12
+    return dist2d(car.position, BANK) < 14
 
 
 def near_car_wash():
@@ -2312,6 +3598,12 @@ def interact():
     if bank_open:
         close_bank()
         return
+    if energy_open:
+        close_energy()
+        return
+    if checkout_open:
+        close_checkout()
+        return
     if shop_open:
         close_shop()
         return
@@ -2326,6 +3618,35 @@ def interact():
             face_player_towards(bank_clerk["pos"])
             open_bank()
             return
+        if near_fuel_pump():
+            if state.is_electric:
+                show_message("To elektryk! Benzyny nie tankujesz — jedź na "
+                             "ładowarkę EV (zielona wiata na wschodzie).", 6)
+            else:
+                open_energy("fuel")
+            return
+        if near_charger_stand():
+            if not state.is_electric:
+                show_message("Grat jest na benzynę! Jedź na stację benzynową "
+                             "(czerwona wiata). Ładowarka jest dla elektryków.", 6)
+            else:
+                open_energy("charge")
+            return
+        if near_build_car():
+            assemble_next_stage()
+            return
+        if near_checkout():
+            open_checkout()
+            return
+        shelf = near_shelf_item()
+        if shelf is not None:
+            take_from_shelf(shelf)
+            return
+        if inside_shop():
+            show_message("Mega sklep: podejdź do półki działu i naciśnij E, "
+                         "żeby wziąć część. Potem idź do KASY. Wyjście bez "
+                         "płacenia = kradzież, alarm i komornik!", 7)
+            return
         ni = near_neighbour_door()
         if ni is not None:
             neighbour_interact(ni)
@@ -2336,8 +3657,9 @@ def interact():
         if dist2d(player["root"].position, car.position) < 4.5:
             show_message("Naciśnij F, żeby wsiąść do auta.", 3.5)
             return
-        show_message("Podejdź pieszo do automatu myjni, drzwi sąsiada albo "
-                     "okienka banku i naciśnij E. Do auta wsiadasz klawiszem F.", 4)
+        show_message("Podejdź pieszo do automatu myjni, drzwi sąsiada, "
+                     "drzwi banku (wejdź do środka do lady), dystrybutora "
+                     "albo ładowarki i naciśnij E. Do auta wsiadasz F.", 4)
         return
     # w aucie
     if near_shop():
@@ -2357,18 +3679,27 @@ def interact():
                      "C — przesiądź się na inne auto, F — wysiądź.", 4)
         return
     if near_bank():
-        show_message("Bank: wysiądź z auta klawiszem F i podejdź pieszo "
-                     "do okienka (E) — pożyczka albo spłata.", 5)
+        show_message("Bank: wysiądź z auta klawiszem F, wejdź pieszo przez "
+                     "automatyczne drzwi do środka i podejdź do lady (E) — "
+                     "pożyczka albo spłata.", 5)
         return
     if near_car_wash():
         show_message("Myjnia: wysiądź z auta klawiszem F i podejdź pieszo "
                      "do automatu płatniczego (E).", 5)
         return
+    if near_fuel_station():
+        show_message("Stacja benzynowa: wysiądź (F) i podejdź do dystrybutora "
+                     "(E) — tankowanie pistoletem 6,50 zł/l, karta/gotówka.", 6)
+        return
+    if near_charger():
+        show_message("Ładowarka EV: wysiądź (F) i podejdź do stanowiska (E) — "
+                     "podłącz kabel, 1,80 zł/kWh, karta/gotówka.", 6)
+        return
     if near_neighbour() is not None:
         show_message("Dom sąsiada: wysiądź z auta klawiszem F, podejdź "
                      "pieszo do drzwi i zapukaj (E).", 5)
         return
-    show_message("Podjedź do sklepu, garażu, myjni, banku albo domu sąsiada.", 3.5)
+    show_message("Podjedź do sklepu, garażu, myjni, banku, stacji, ładowarki albo domu sąsiada.", 3.5)
 
 
 def place_workbench_anim():
@@ -2420,12 +3751,65 @@ def input(key):
         update_mouse_lock()
     elif key == "e":
         interact()
+    elif key == "i":
+        start_engine()
+    elif key in ("1", "2", "3", "4"):
+        set_gear({"1": "P", "2": "R", "3": "N", "4": "D"}[key])
+    elif key == "scroll up":
+        scroll_gear(1)
+    elif key == "scroll down":
+        scroll_gear(-1)
+    elif key == "z":
+        globals()["indicator"] = None if indicator == "left" else "left"
+        show_message("Kierunkowskaz lewy " + ("włączony." if indicator else "wyłączony."), 2.5)
+    elif key == "x":
+        globals()["indicator"] = None if indicator == "right" else "right"
+        show_message("Kierunkowskaz prawy " + ("włączony." if indicator else "wyłączony."), 2.5)
+    elif key == "l":
+        globals()["lights_on"] = not lights_on
+        show_message("Światła " + ("włączone." if lights_on else "wyłączone."), 2.5)
+    elif key == "q":
+        globals()["indicator"] = None if indicator == "left" else "left"
+        show_message("Kierunkowskaz lewy " + ("włączony." if indicator else "wyłączony."), 2.5)
+    elif key == "k":
+        car.hood_target = -52 if car.hood_target == 0 else 0.0
+        show_message("Maska " + ("otwarta — widać silnik!" if car.hood_target
+                                 else "zamknięta."), 3)
+    elif key == "t":
+        car.trunk_target = 48 if car.trunk_target == 0 else 0.0
+        show_message("Bagażnik " + ("otwarty!" if car.trunk_target else "zamknięty."), 3)
+    elif key == "g":
+        play_sound("beep.wav")
+        show_message("PIIIP! Klakson!", 2)
+    elif key == "y":
+        globals()["wipers_on"] = not wipers_on
+        show_message("Wycieraczki " + ("pracują." if wipers_on else "wyłączone."), 2.5)
+    elif key == "b":
+        globals()["seatbelt_on"] = not seatbelt_on
+        show_message("Pasy " + ("zapięte. Bezpiecznej jazdy!" if seatbelt_on
+                               else "odpięte — kontrolka pasów świeci!"), 3)
     elif key == "f":
         toggle_foot()
     elif key == "j":
-        start_delivery()
+        if state.conversion_id:
+            ok, msg = state.conversion_job()
+            show_message(msg, 6)
+            if ok:
+                persist()
+            refresh_hud()
+        elif delivery_target is not None:
+            start_delivery()
+        else:
+            ok, msg = state.complete_contract()
+            show_message(msg, 7)
+            if ok:
+                persist()
+            refresh_hud()
     elif key == "h":
-        ok, msg = state.roadside_help()
+        if state.energy_pct() <= 0:
+            ok, msg = state.emergency_energy()
+        else:
+            ok, msg = state.roadside_help()
         show_message(msg, 6)
         if ok:
             persist()
@@ -2471,6 +3855,10 @@ def input(key):
             close_wash()
         elif bank_open:
             close_bank()
+        elif energy_open:
+            close_energy()
+        elif checkout_open:
+            close_checkout()
         elif neighbour_open is not None:
             close_neighbour()
         elif install_open:
@@ -2512,14 +3900,29 @@ def update():
             hud_message.text = ""
     # --- jazda
     if (not on_foot and not action_anim and not shop_open and not install_open
-            and neighbour_open is None and not wash_open and not SCREENSHOT):
+            and neighbour_open is None and not wash_open and not bank_open
+            and not energy_open and not SCREENSHOT):
         stats = state.car_stats()
         hazard = hazard_at(car.position)
         accel = 0
+        # automat P R N D: bez D auto nie jedzie do przodu, bez R nie cofa;
+        # silnik musi być włączony przyciskiem START (I)
         if held_keys["w"] or held_keys["up arrow"]:
-            accel = stats["accel"]
+            if gear_allows_drive(gear, engine_on, True):
+                accel = stats["accel"]
+            elif frame_count % 90 == 0:
+                show_message("Auto nie jedzie! Włącz silnik (I) i bieg D (4)." 
+                             if not engine_on else
+                             f"Bieg {gear}: do przodu jedziesz tylko na D (4).", 3)
         if held_keys["s"] or held_keys["down arrow"]:
-            accel = -11
+            if gear_allows_drive(gear, engine_on, False):
+                accel = -11
+            elif car.speed > 1:
+                accel = -14          # hamowanie pedałem hamulca
+            elif frame_count % 90 == 0:
+                show_message("Cofasz tylko na biegu R (2) i włączonym silniku (I).", 3)
+        if gear == "P":
+            car.speed *= max(0, 1 - 6 * dt)   # parkowanie trzyma auto
         if state.stuck_kind:
             accel = 0
             car.speed = 0
@@ -2560,8 +3963,31 @@ def update():
                 * min(1, abs(car.speed) / 9)
         move = car.forward() * car.speed * dt
         car.root.position += move
+        # paliwo/bateria schodzą od jazdy; elektryk odzyskuje przy hamowaniu
+        if engine_on and abs(car.speed) > 0.5:
+            braking = bool(held_keys["space"] or held_keys["s"])
+            warn = state.drive_energy(abs(car.speed) * dt, abs(car.speed) * 3.6,
+                                      braking=braking)
+            if warn:
+                show_message(warn, 7)
+                persist(); refresh_hud()
+            if state.energy_pct() <= 0:
+                globals()["engine_on"] = False
+                show_message("Auto staje — brak energii! Pomoc drogowa: H.", 7)
+        # grat czasem gaśnie na postoju (po naprawie silnika już nie)
+        if engine_on and state.current_car == "grat" \
+                and "naprawa_silnika" not in state.upgrades \
+                and abs(car.speed) < 1:
+            globals()["stall_timer"] = stall_timer + dt
+            if stall_timer > 25 and random.random() < 0.01:
+                globals()["stall_timer"] = 0.0
+                globals()["engine_on"] = False
+                show_message("Grat zgasł! Odpal jeszcze raz przyciskiem START (I). "
+                             "Naprawa silnika w sklepie pomoże.", 6)
+        else:
+            globals()["stall_timer"] = 0.0
         # kolizje z budynkami (AABB, wypchnięcie)
-        for cx, cz, hw, hd in colliders:
+        for cx, cz, hw, hd in colliders + car_only_colliders:
             dx, dz = car.position.x - cx, car.position.z - cz
             if abs(dx) < hw + 1.15 and abs(dz) < hd + 1.15:
                 push_x = hw + 1.15 - abs(dx)
@@ -2573,9 +3999,10 @@ def update():
                 car.speed *= 0.35
         car.root.x = max(-78, min(84, car.root.x))
         car.root.z = max(-40, min(40, car.root.z))
+        car.steer_angle = current_steer * 32   # przednie koła skręcają
         car.sync()
         for w in car.wheels:
-            w.rotation_x += car.speed * dt * 130
+            w.rotation_x += car.speed * dt * 130   # koła kręcą się przy jeździe
         car.body.rotation_z = -steer * min(1, abs(car.speed) / 20) * 2.2
         # auto brudnieje z czasem jazdy (wosk z myjni premium chroni dłużej)
         if abs(car.speed) > 3 and not state.car_dirty:
@@ -2623,6 +4050,16 @@ def update():
                     walking = True
             player["root"].x = max(-78, min(84, player["root"].x))
             player["root"].z = max(-40, min(40, player["root"].z))
+            # kolizje pieszo ze ścianami budynków (bank, garaż, domy...)
+            for cx, cz, hw, hd in colliders:
+                dx, dz = player["root"].x - cx, player["root"].z - cz
+                if abs(dx) < hw + 0.38 and abs(dz) < hd + 0.38:
+                    push_x = hw + 0.38 - abs(dx)
+                    push_z = hd + 0.38 - abs(dz)
+                    if push_x < push_z:
+                        player["root"].x = cx + (hw + 0.38) * (1 if dx >= 0 else -1)
+                    else:
+                        player["root"].z = cz + (hd + 0.38) * (1 if dz >= 0 else -1)
             player["root"].rotation_y = player_heading
         if not action_anim:
             animate_person(player, frame_count * dt, walking=walking)
@@ -2631,14 +4068,34 @@ def update():
     # drzwi auta, brama garażu i drzwi sklepu otwierają się płynnie
     car.door_pivot.rotation_y += (car.door_target - car.door_pivot.rotation_y) \
         * min(1, dt * 6)
+    car.hood_pivot.rotation_x += (car.hood_target - car.hood_pivot.rotation_x) \
+        * min(1, dt * 5)
+    car.trunk_pivot.rotation_x += (car.trunk_target - car.trunk_pivot.rotation_x) \
+        * min(1, dt * 5)
+    if wipers_on:
+        sweep = math.sin(frame_count * 0.09) * 52
+        for wiper in car.wipers:
+            wiper.rotation_z = sweep
+    car.light_beams.enabled = lights_on
+    car.led_strip.color = (color.rgb32(230, 248, 255) if lights_on
+                           else color.rgb32(190, 225, 255))
     if garage_gate["e"] is not None:
         gate_open = 1.0 if dist2d(car.position, GARAGE) < 17 else 0.0
         garage_gate["open01"] += (gate_open - garage_gate["open01"]) * min(1, dt * 2.2)
         garage_gate["e"].y = garage_gate["closed_y"] + garage_gate["open01"] * 4.4
-    shop_near = dist2d(car.position, SHOP) < 13 or shop_open
+    shop_near = (dist2d(car.position, SHOP) < 13 or shop_open
+                 or (on_foot and dist2d(player["root"].position,
+                                        Vec3(SHOP.x, 0, -14)) < 5))
     for d in shop_doors:
         goal = d["closed_x"] + (d["side"] * 3.4 if shop_near else 0)
         d["e"].x += (goal - d["e"].x) * min(1, dt * 4)
+    # automatyczne drzwi banku: rozsuwają się, gdy gracz pieszo podchodzi
+    bank_door_near = bool(on_foot and bank_clerk
+                          and dist2d(player["root"].position,
+                                     bank_clerk["door"]) < 4.2)
+    for d in bank_doors:
+        goal = d["closed_x"] + (d["side"] * 1.78 if bank_door_near else 0)
+        d["e"].x += (goal - d["e"].x) * min(1, dt * 5)
     if wash_running > 0:            # szczotki myjni się kręcą
         for brush in wash_brushes:
             brush.rotation_y += 260 * dt
@@ -2676,8 +4133,9 @@ def update():
     police_cooldown = max(0.0, police_cooldown - dt)
     police_alert = max(0.0, police_alert - dt)
     police_speed = 0 if SCREENSHOT else (13 if police_alert > 0 else 9)
-    police.root.x += police_dir * police_speed * dt
-    police.root.z += ((3.2 if police_dir > 0 else -3.2) - police.root.z) * min(1, dt * 1.5)
+    if not chase_active:   # podczas pościgu policja jedzie za złodziejem
+        police.root.x += police_dir * police_speed * dt
+        police.root.z += ((3.2 if police_dir > 0 else -3.2) - police.root.z) * min(1, dt * 1.5)
     if police.root.x > 76:
         police_dir = -1
     elif police.root.x < -68:
@@ -2701,7 +4159,12 @@ def update():
             police_alert = 6
             show_message(msg, 8)
             persist(); refresh_hud()
-    hud_speed.text = f"{int(kmh)} km/h\nlimit {SPEED_LIMIT_KMH} km/h"
+    energy = (f"Bateria {state.battery_pct:.0f}% • zasięg {state.range_km()} km"
+              if state.is_electric else
+              f"Paliwo {state.fuel_liters:.0f} l • zasięg {state.range_km()} km")
+    hud_speed.text = (f"{int(kmh)} km/h  bieg {gear}"
+                      f"{' • silnik ON' if engine_on else ' • START: I'}\n"
+                      f"limit {SPEED_LIMIT_KMH} km/h\n{energy}")
     hud_speed.color = color.red if kmh > SPEED_LIMIT_KMH + 5 else color.white
     # --- bank: upływ czasu pożyczki (raty, termin, odsetki karne)
     for msg in state.loan_due(dt):
@@ -2732,8 +4195,27 @@ def update():
                            f"E: kop łopatą ({state.dig_progress}/4) • H: pomoc drogowa")
     elif action_anim:
         hud_prompt.text = action_anim["label"]
-    elif shop_open or install_open or neighbour_open is not None or wash_open or bank_open:
+    elif shop_open or install_open or neighbour_open is not None or wash_open or bank_open or energy_open or checkout_open:
         hud_prompt.text = ""
+    elif on_foot and near_checkout():
+        hud_prompt.text = ("E — KASA: zapłać kartą albo gotówką za niesioną część"
+                           if carried_item else "E — KASA (najpierw weź część z półki)")
+    elif on_foot and near_shelf_item() is not None:
+        _item = near_shelf_item()
+        hud_prompt.text = (f"E — weź z półki: {_item['name']} ({_item['price']} zł) "
+                           f"[{_item['dept']}]")
+    elif carried_item:
+        _name, _price = shelf_item_info(carried_item)
+        hud_prompt.text = (f"Niesiesz {_name} ({_price} zł) — idź do KASY! "
+                           "Wyjście bez płacenia = KRADZIEŻ!")
+    elif on_foot and near_fuel_pump():
+        hud_prompt.text = "E — DYSTRYBUTOR: tankowanie pistoletem 6,50 zł/l"
+    elif on_foot and near_charger_stand():
+        hud_prompt.text = "E — ŁADOWARKA EV: podłącz kabel, 1,80 zł/kWh"
+    elif on_foot and near_build_car():
+        stage = state.next_build_stage()
+        hud_prompt.text = (f"E — montuj etap budowy: {BUILD_STAGE_NAMES[stage]}"
+                           if stage else "Auto od zera gotowe! C w garażu = wsiądź")
     elif on_foot and near_bank_window():
         hud_prompt.text = "E — OKIENKO BANKU: pożyczka albo spłata"
     elif on_foot and near_wash_machine():
@@ -2749,8 +4231,12 @@ def update():
         hud_prompt.text = "E — postaw stół warsztatowy w garażu"
     elif near_garage() and state.phase == "return":
         hud_prompt.text = "E — zacznij montaż w garażu"
+    elif near_fuel_station():
+        hud_prompt.text = "F — wysiądź i tankuj pistoletem przy dystrybutorze"
+    elif near_charger():
+        hud_prompt.text = "F — wysiądź i podłącz kabel ładowarki"
     elif near_bank():
-        hud_prompt.text = "F — wysiądź z auta i idź do okienka banku"
+        hud_prompt.text = "F — wysiądź z auta i wejdź do banku przez drzwi"
     elif near_car_wash():
         hud_prompt.text = "F — wysiądź z auta i idź do automatu myjni"
     elif near_neighbour() is not None:
@@ -2765,12 +4251,56 @@ def update():
     dot_shop.position = to_map(SHOP)
     dot_wash.position = to_map(CAR_WASH)
     dot_bank.position = to_map(BANK)
+    dot_fuel.position = to_map(FUEL_STATION)
+    dot_charger.position = to_map(CHARGER)
     dot_garage.position = to_map(GARAGE)
     if target is not None:
         dot_target.enabled = True
         dot_target.position = to_map(target)
     else:
         dot_target.enabled = False
+    # --- mega sklep: niesiona część, kradzież, pościg, komornik
+    if carried_item and on_foot:
+        fwd = player_forward()
+        carry_crate.position = (player["root"].position + fwd * 0.75
+                                + Vec3(0, 1.05, 0))
+        carry_crate.rotation_y = player_heading
+        if not inside_shop():
+            trigger_steal()
+    if alarm_light is not None:
+        alarm_light.color = (color.rgb32(255, 40, 40)
+                             if chase_active and int(frame_count / 8) % 2 == 0
+                             else color.rgb32(120, 30, 30))
+    if shop_cashier:
+        bubble = shop_cashier["bubble"]
+        bubble["root"].look_at(camera.position)
+        animate_person(shop_cashier["person"], frame_count * 0.016)
+    if chase_active and not SCREENSHOT:
+        target_pos = player["root"].position if on_foot else car.position
+        chase_speed = 12 + state.wanted_level * 2.2
+        to_target = target_pos - police.position
+        dist_police = math.hypot(to_target.x, to_target.z)
+        if dist_police > 0.1:
+            police.root.position += Vec3(to_target.x / dist_police, 0,
+                                         to_target.z / dist_police) \
+                * chase_speed * dt
+            police.heading = math.degrees(math.atan2(to_target.x, to_target.z))
+        if dist_police < 3.6:
+            globals()["chase_active"] = False
+            car.speed = 0
+            ok, msg = state.bailiff_seizure()
+            show_message(msg, 12)
+            persist(); refresh_hud()
+        elif dist_police > 48:
+            globals()["chase_escape_timer"] = chase_escape_timer + dt
+            if chase_escape_timer > 6:
+                globals()["chase_active"] = False
+                ok, msg = state.escape_police()
+                show_message(msg, 10)
+                persist(); refresh_hud()
+        else:
+            globals()["chase_escape_timer"] = 0.0
+    update_gauges(dt)
     # --- kamera: domyślnie FPP, V/F5 przełącza na widok zza auta/postaci
     global cam_pos, snap_camera
     update_look(dt)
@@ -2792,8 +4322,8 @@ def update():
             # fotel kierowcy: maska, deska rozdzielcza i kierownica przed tobą
             side = Vec3(math.cos(math.radians(car.heading)), 0,
                         -math.sin(math.radians(car.heading)))
-            eye = (car.position + side * -0.44 + car.forward() * 0.08
-                   + Vec3(0, 1.42 + car.body.y + car.root.y, 0))
+            eye = (car.position + side * -0.44 + car.forward() * -0.38
+                   + Vec3(0, 1.50 + car.body.y + car.root.y, 0))
             yaw = car.heading + look_yaw
             pitch = look_pitch
         if snap_camera:
@@ -2947,14 +4477,232 @@ def setup_screenshot(kind):
         refresh_hud()
         globals()["on_foot"] = True
         player["root"].enabled = True
-        player["root"].position = Vec3(BANK.x - 2.5, 0, BANK.z + 13.5)
+        player["root"].position = Vec3(BANK.x - 1.5, 0, BANK.z + 12.5)
         face_player_towards(Vec3(BANK.x, 0, BANK.z + 2.6))
-        globals()["player_heading"] = player_heading + 23
-        player["root"].rotation_y = player_heading
-        look_pitch = 9
-        open_bank()
-        show_message("Bank w FPP: pożyczka 1000/3000/5000 zł, umowa i spłata "
-                     "przy okienku.", 9)
+        look_pitch = 7
+        for d in bank_doors:   # drzwi rozsunięte, bo gracz stoi blisko
+            d["e"].x = d["closed_x"] + d["side"] * 1.78
+        show_message("Bank-budynek w FPP: szyld BANK, witryny, automatyczne "
+                     "drzwi. Wejdź do środka do lady (E).", 9)
+    elif kind in ("bank", "fpp-bank-srodek", "kolo", "grat", "fpp-grat",
+                  "fpp-elektryk", "wsiadanie", "stacja", "ladowarka",
+                  "przerobki", "budowa", "auto-grat", "auto-teslo",
+                  "auto-pickup", "auto-porsze", "fpp-teslo", "fpp-pickup",
+                  "fpp-porsze", "fpp-sklep", "kasa", "komornik", "detal-przod",
+                  "detal-wnetrze"):
+        state.workbench_placed = True
+        state.has_workbench = True
+        state.tutorial_step = 5
+        state.phase = "choose"
+        state.level = 6
+        state.money = 9000
+        state.tools = list(TOOLS)
+        globals()["engine_on"] = True
+        globals()["gear"] = "D"
+        globals()["seatbelt_on"] = True
+        globals()["lights_on"] = True
+        refresh_hud()
+        if kind == "bank":
+            car.root.position = Vec3(BANK.x - 9, 0, BANK.z + 12)
+            car.heading = 70
+            car.sync(); refresh_hud()
+            camera.position = Vec3(BANK.x - 15, 6.5, BANK.z + 24)
+            camera.look_at(Vec3(BANK.x, 2.5, BANK.z))
+            show_message("Bank to prawdziwy budynek z drzwiami automatycznymi, "
+                         "witrynami i szyldem BANK. Wejdź pieszo (F+E).", 9)
+        elif kind == "fpp-bank-srodek":
+            car.root.position = Vec3(BANK.x - 9, 0, BANK.z + 12)
+            car.heading = 70
+            car.sync(); refresh_hud()
+            globals()["on_foot"] = True
+            player["root"].enabled = True
+            player["root"].position = Vec3(bank_clerk["pos"][0], 0,
+                                           bank_clerk["pos"][2] + 2.6)
+            face_player_towards(Vec3(bank_clerk["pos"][0], 0,
+                                     bank_clerk["pos"][2] - 2))
+            look_pitch = 4
+            open_bank()
+            show_message("W środku banku: lada, okienko kasowe, pracownik, "
+                         "poczekalnia i plakat pożyczki. E przy ladzie.", 9)
+        elif kind in ("kolo", "grat", "auto-grat", "auto-teslo", "auto-pickup",
+                      "auto-porsze", "wsiadanie"):
+            model = {"auto-teslo": "volt", "auto-pickup": "pickup",
+                     "auto-porsze": "gt"}.get(kind, "grat")
+            state.current_car = model
+            state.owned_cars = [model]
+            state.car_color = {"grat": "szary", "volt": "czerwony",
+                               "pickup": "niebieski", "gt": "zolty"}[model]
+            state.car_dirty = model == "grat"
+            car.root.position = Vec3(0, 0, 0)
+            car.heading = 35
+            car.steer_angle = 24
+            car.sync(); refresh_hud()
+            if kind == "kolo":
+                camera.position = Vec3(-3.4, 1.15, 3.6)
+                camera.look_at(Vec3(-0.85, 0.45, 1.35))
+                show_message("Koło z bliska: bieżnik, ścianka boczna, felga "
+                             "z ramionami, 5 śrub, tarcza i czerwony zacisk.", 9)
+            elif kind == "wsiadanie":
+                car.open_driver_door(True)
+                car.door_pivot.rotation_y = -68
+                globals()["on_foot"] = True
+                player["root"].enabled = True
+                player["root"].position = Vec3(-2.5, 0, 0.4)
+                face_player_towards(car.position)
+                camera.position = Vec3(-6.5, 3.2, 6.5)
+                camera.look_at(Vec3(-0.5, 0.9, 0))
+                show_message("Wsiadanie: drzwi się otwierają, postać siada, "
+                             "drzwi zamykają się, FPP przechodzi do fotela.", 9)
+            else:
+                camera.position = Vec3(-7.5, 3.4, 8.5)
+                camera.look_at(Vec3(0, 0.8, 0))
+                names = {"grat": "Golfik — stary grat: rdza, wgniecenia, rysy, "
+                                  "zużyte opony, brudny lakier.",
+                         "volt": "Teslo Model 3 — opływowy elektryk bez grilla, "
+                                 "schowane klamki, wąskie lampy LED.",
+                         "pickup": "Fordzik Pickup 4x4 — wielki grill i paka.",
+                         "gt": "Porsze GT — okrągłe lampy, szeroki tył, spoiler."}
+                show_message(names[model], 9)
+        elif kind in ("fpp-grat", "fpp-elektryk", "fpp-teslo", "fpp-pickup",
+                      "fpp-porsze"):
+            model = {"fpp-grat": "grat", "fpp-elektryk": "volt",
+                     "fpp-teslo": "volt", "fpp-pickup": "pickup",
+                     "fpp-porsze": "gt"}[kind]
+            state.current_car = model
+            state.owned_cars = [model]
+            state.car_color = {"grat": "szary", "volt": "czerwony",
+                               "pickup": "niebieski", "gt": "zolty"}[model]
+            state.car_dirty = model == "grat"
+            state.battery_pct = 76
+            state.fuel_liters = 18
+            car.root.position = Vec3(14, 0, 1)
+            car.heading = 88
+            car.speed = 11
+            car.sync(); refresh_hud()
+            current_steer = 0.12
+            look_pitch = -4
+            hud_speed.text = ("40 km/h  bieg D • silnik ON\nlimit 50 km/h\n"
+                              + ("Bateria 76% • zasięg 304 km"
+                                 if model != "grat" else
+                                 "Paliwo 18 l • zasięg 216 km"))
+            show_message("Kokpit grata: prędkościomierz, obrotomierz, paliwo, "
+                         "kontrolki, bieg D, dźwignia automatu, START (I)."
+                         if model == "grat" else
+                         "Kokpit elektryka: bateria %, zasięg, moc/rekuperacja, "
+                         "duży ekran z mapą, bieg D, cicha jazda.", 9)
+        elif kind == "stacja":
+            car.root.position = Vec3(FUEL_STATION.x - 3.4, 0, FUEL_STATION.z + 6)
+            car.heading = 0
+            car.sync(); refresh_hud()
+            camera.position = Vec3(FUEL_STATION.x - 14, 6.5, FUEL_STATION.z + 22)
+            camera.look_at(Vec3(FUEL_STATION.x, 1.8, FUEL_STATION.z + 2))
+            show_message("Stacja benzynowa: tankowanie grata pistoletem, "
+                         "6,50 zł/l, płatność kartą albo gotówką (F+E).", 9)
+        elif kind == "ladowarka":
+            state.current_car = "volt"
+            state.owned_cars = ["volt"]
+            state.car_color = "czerwony"
+            state.car_dirty = False
+            state.battery_pct = 42
+            car.root.position = Vec3(CHARGER.x - 2.8, 0, CHARGER.z + 5)
+            car.heading = 0
+            car.sync(); refresh_hud()
+            camera.position = Vec3(CHARGER.x - 13, 6.0, CHARGER.z + 21)
+            camera.look_at(Vec3(CHARGER.x, 1.8, CHARGER.z + 1))
+            show_message("Ładowarka EV: podłącz kabel animacją, bateria "
+                         "ładuje się w czasie, 1,80 zł/kWh, karta (F+E).", 9)
+        elif kind == "przerobki":
+            car.root.position = Vec3(SHOP.x, 0, SHOP.z)
+            car.heading = 180
+            car.sync(); refresh_hud()
+            globals()["shop_tab"] = "przerobki"
+            globals()["shop_category"] = "Praca"
+            open_shop()
+            camera.position = Vec3(SHOP.x - 10, 5.5, SHOP.z + 16)
+            camera.look_at(Vec3(SHOP.x, 2, SHOP.z - 6))
+            show_message("Katalog przeróbek: ponad 100 opcji, kategorie "
+                         "i wyszukiwanie. Pracuj przeróbką albo sprzedaj drożej.", 9)
+        elif kind in ("fpp-sklep", "kasa"):
+            car.root.position = Vec3(SHOP.x - 6, 0, SHOP.z + 4)
+            car.heading = 180
+            car.sync(); refresh_hud()
+            globals()["on_foot"] = True
+            player["root"].enabled = True
+            if kind == "fpp-sklep":
+                player["root"].position = Vec3(SHOP.x, 0, -15.2)
+                face_player_towards(Vec3(SHOP.x - 5, 0, -21))
+                look_pitch = 3
+                show_message("Mega sklep w środku: hale z półkami i działami "
+                             "SILNIKI, KOŁA, HAMULCE, NARZĘDZIA... E = weź część.", 9)
+            else:
+                globals()["carried_item"] = "buildpart:silnik_benzyna_mocny"
+                carry_crate.enabled = True
+                player["root"].position = Vec3(shop_cashier["pos"].x - 0.5, 0,
+                                               shop_cashier["pos"].z + 0.8)
+                face_player_towards(shop_cashier["pos"])
+                look_pitch = 2
+                open_checkout()
+                show_message("Kasa: kasjer z chmurką, płacisz kartą albo "
+                             "gotówką. Wyjście bez płacenia = kradzież!", 9)
+        elif kind == "komornik":
+            state.wanted_level = 2
+            state.stolen_value = 4200
+            car.root.position = Vec3(20, 0, 0)
+            car.heading = 90
+            car.speed = 0
+            car.sync(); refresh_hud()
+            police.root.position = Vec3(26.5, 0, 2.5)
+            police.heading = -110
+            police.sync()
+            globals()["chase_active"] = True
+            camera.position = Vec3(10, 5.5, 12)
+            camera.look_at(Vec3(23, 1.2, 0))
+            show_message("Policja złapała złodzieja! Nie ma więzienia — "
+                         "przychodzi KOMORNIK i zabiera cenne rzeczy "
+                         "o wartości kradzieży plus kara.", 9)
+        elif kind in ("detal-przod", "detal-wnetrze"):
+            state.current_car = "volt"
+            state.owned_cars = ["volt"]
+            state.car_color = "czerwony"
+            state.car_dirty = False
+            car.root.position = Vec3(0, 0, 0)
+            car.heading = 28
+            car.steer_angle = 26
+            car.hood_target = -52
+            car.hood_pivot.rotation_x = -52
+            car.sync(); refresh_hud()
+            if kind == "detal-przod":
+                camera.position = Vec3(-4.6, 2.0, 6.8)
+                camera.look_at(Vec3(0, 0.85, 1.2))
+                show_message("Detale przodu: soczewki, pasek LED, grill, "
+                             "tablica, wycieraczki, otwarta maska z silnikiem, "
+                             "koło skręcone z zawieszeniem.", 9)
+            else:
+                globals()["view_mode"] = VIEW_FPP
+                car.speed = 8
+                look_pitch = -9
+                show_message("Wnętrze: fotele z zagłówkami i szwami, pasy, "
+                             "kierownica z przyciskami, zegary, ekran, nawiewy, "
+                             "dźwignia P R N D, pedały, lusterko, dywaniki.", 9)
+        elif kind == "budowa":
+            state.build_done = ["karoseria", "zawieszenie", "kola", "hamulce",
+                                "silnik"]
+            state.build_parts = ["karoseria_sedan", "silnik_benzyna_mocny",
+                                 "kola_felgi_opony", "hamulce", "zawieszenie"]
+            refresh_build_visual()
+            car.root.position = Vec3(GARAGE.x, 0, GARAGE.z + 1)
+            car.heading = 90
+            car.sync(); refresh_hud()
+            globals()["on_foot"] = True
+            player["root"].enabled = True
+            player["root"].position = Vec3(GARAGE.x + 3.2, 0, GARAGE.z - 0.5)
+            face_player_towards(build_car_root.position)
+            show_tool("klucze")
+            player["arm_r"].rotation_x = -70
+            camera.position = Vec3(GARAGE.x + 11, 4.6, GARAGE.z + 7)
+            camera.look_at(Vec3(GARAGE.x + 5, 0.9, GARAGE.z - 3))
+            show_message("Budowa auta od zera: karoseria na kozłach, koła, "
+                         "silnik... Montaż etapami narzędziami (E).", 9)
     elif kind == "garaz":
         state.workbench_placed = True
         state.has_workbench = True
@@ -3110,8 +4858,9 @@ refresh_hud()
 refresh_task_buttons()
 if state.tutorial_step < 5:
     show_message("Witaj w CarEdit! Widok FPP z fotela kierowcy — rozglądasz się "
-                 "myszką, V/F5 zmienia widok. Garaż jest pusty, masz tylko auto "
-                 "Volt S i 1000 zł. Samouczek poprowadzi cię do sklepu.", 8)
+                 "myszką, V/F5 zmienia widok. Garaż jest pusty, masz tylko starego "
+                 "grata Golfik i 1000 zł. START silnika: I, biegi P R N D: 1-4. "
+                 "Samouczek poprowadzi cię do sklepu.", 9)
 else:
     show_message("Witaj z powrotem w CarEdit! Widok FPP, rozglądanie myszką, "
                  "V/F5 zmienia widok. Zadania, dostawa (J), praca u sąsiadów (E), "
