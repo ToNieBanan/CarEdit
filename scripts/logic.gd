@@ -193,6 +193,7 @@ static func build_parts() -> Array:
 static func shop_items() -> Array:
 	var wynik: Array = [
 		# SILNIKI
+		{"id": "silnik_v4", "nazwa": "Silnik V4", "cena": 1600, "dzial": "SILNIKI", "pasuje": "wszystkie auta"},
 		{"id": "silnik_mocniejszy", "nazwa": "Mocniejszy silnik", "cena": 1800, "dzial": "SILNIKI", "pasuje": "wszystkie auta"},
 		{"id": "naprawa_silnika", "nazwa": "Naprawa silnika grata", "cena": 700, "dzial": "SILNIKI", "pasuje": "golfik"},
 		{"id": "turbo_kit", "nazwa": "Zestaw turbo", "cena": 2400, "dzial": "SILNIKI", "pasuje": "wszystkie auta"},
