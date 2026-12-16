@@ -119,6 +119,8 @@ var hud_tooltip: Label
 var hud_tasks: Label
 var hud_controls: Label
 var hud_nav: Label
+var tutorial_panel: PanelContainer
+var tutorial_label: Label
 var minimap: Control
 var menu_panel: PanelContainer
 var menu_title: Label
@@ -155,7 +157,7 @@ func _ready() -> void:
 		contract = Logic.make_contract(rng, level)
 	update_hud()
 	check_for_updates(false)
-	show_message("Witaj w CarEdit! Siedzisz w gracie. 1) Przycisk/klawisz I = silnik. 2) Przycisk D (klawisz 4) = bieg. 3) Przytrzymaj GAZ (W) i jedź do sklepu.")
+	show_message("Witaj w CarEdit! Po lewej masz SAMOUCZEK krok po kroku — rób po kolei to, co jest przy strzałce ▶.")
 	var args := OS.get_cmdline_user_args()
 	for a in args:
 		if a == "--self-test":
@@ -806,7 +808,7 @@ func build_hud() -> void:
 	hud_goal = hud_label(layer, Vector2(16, 36), 17, Color(0.85, 0.95, 1))
 	hud_goal.size = Vector2(920, 26)
 	hud_goal.clip_text = true
-	hud_message = hud_label(layer, Vector2(16, 78), 19, Color.WHITE)
+	hud_message = hud_label(layer, Vector2(16, 438), 19, Color.WHITE)
 	hud_message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hud_message.size = Vector2(372, 118)
 	var msg_style := StyleBoxFlat.new()
@@ -815,6 +817,29 @@ func build_hud() -> void:
 	msg_style.set_content_margin_all(10)
 	hud_message.add_theme_stylebox_override("normal", msg_style)
 	hud_message.visible = false
+	# Duży panel samouczka po lewej — widoczny, dopóki samouczek trwa.
+	tutorial_panel = PanelContainer.new()
+	tutorial_panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	tutorial_panel.offset_left = 16
+	tutorial_panel.offset_right = 472
+	tutorial_panel.offset_top = 78
+	tutorial_panel.offset_bottom = 368
+	tutorial_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var tut_style := StyleBoxFlat.new()
+	tut_style.bg_color = Color(0.02, 0.08, 0.05, 0.88)
+	tut_style.border_color = Color(0.35, 1, 0.55)
+	tut_style.set_border_width_all(3)
+	tut_style.set_corner_radius_all(16)
+	tut_style.set_content_margin_all(14)
+	tutorial_panel.add_theme_stylebox_override("panel", tut_style)
+	layer.add_child(tutorial_panel)
+	tutorial_label = Label.new()
+	tutorial_label.add_theme_font_size_override("font_size", 17)
+	tutorial_label.add_theme_color_override("font_color", Color.WHITE)
+	tutorial_label.custom_minimum_size = Vector2(420, 0)
+	tutorial_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tutorial_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tutorial_panel.add_child(tutorial_label)
 	hud_tooltip = hud_label(layer, Vector2(0, 0), 22, Color(1, 0.95, 0.55))
 	hud_tooltip.set_anchors_preset(Control.PRESET_CENTER)
 	hud_tooltip.offset_left = -300
@@ -1059,6 +1084,38 @@ func current_goal() -> String:
 		return "Samouczek 5/5: wsiądź (F), naciśnij J praca i odbierz nagrodę %d zł" % task_reward_pending
 	return "Kontrakt: " + str(contract.get("nazwa", "—")) + " — w aucie naciśnij J praca"
 
+func tutorial_index() -> int:
+	# 1..5 = bieżący krok samouczka, 0 = samouczek ukończony.
+	if not has_table:
+		return 1
+	if not table_placed:
+		return 2
+	if has_pending_mount():
+		return 3
+	if conversion_name == "" and task_reward_pending <= 0:
+		return 4
+	if task_reward_pending > 0:
+		return 5
+	return 0
+
+func tutorial_text() -> String:
+	var idx := tutorial_index()
+	if idx == 0:
+		return ""
+	var steps: Array = [
+		"Kup ZESTAW STARTOWY w sklepie:\n   I = silnik, 4 = bieg D, W = gaz,\n   A/D = skręt. W sklepie E = akcja.",
+		"Wróć do garażu, wysiądź (F)\n   i postaw stół warsztatowy (E).",
+		"W garażu naciśnij E i zamontuj\n   część właściwymi narzędziami.",
+		"W garażu E → wybierz zadanie\n   albo przeróbkę auta.",
+		"Wsiądź do auta (F), naciśnij\n   J = praca i odbierz nagrodę.",
+	]
+	var lines: Array = ["SAMOUCZEK — krok %d/5" % idx]
+	for i in range(steps.size()):
+		var mark := "▶" if i + 1 == idx else ("✓" if i + 1 < idx else "•")
+		lines.append("%s %d. %s" % [mark, i + 1, str(steps[i])])
+	lines.append("Rób krok przy ▶ — panel przejdzie dalej sam.")
+	return "\n".join(lines)
+
 func touch_button(parent: Node, text: String, anchor: int, pos: Vector2, size: Vector2, action: String, tap_key: int = 0, group: String = "common") -> Button:
 	var b := Button.new()
 	b.text = text
@@ -1158,6 +1215,10 @@ func update_hud() -> void:
 		money, ("  •  Dług: %d zł" % debt) if debt > 0 else "", level, xp, car_name, car_color_name,
 		", BRUDNE (myjnia!)" if car_dirty else ", czyste", loan_text]
 	hud_goal.text = "🕐 %02d:%02d %s  •  Cel: %s" % [int(time_of_day), int(fmod(time_of_day, 1.0) * 60.0), "🌙 noc" if is_night() else "☀️ dzień", current_goal()]
+	if tutorial_panel:
+		tutorial_panel.visible = tutorial_index() > 0 and not menu_open
+		if tutorial_panel.visible:
+			tutorial_label.text = tutorial_text()
 	var kmh := absf(speed) * 3.6
 	var gear_names := ["P", "R", "N", "D"]
 	var electric: bool = Logic.CARS[car_id]["elektryk"]
@@ -1447,7 +1508,12 @@ func drive(delta: float) -> void:
 		steer_input = 1.0
 	if not locked and (held("right", KEY_D) or Input.is_key_pressed(KEY_RIGHT)):
 		steer_input = -1.0
-	steer = lerpf(steer, steer_input * 0.55, clampf(delta * 7.0, 0.0, 1.0))
+	# Mocny skręt: duży kół przy małej prędkości, mniejszy przy dużej
+	# (inaczej przy 100 km/h auto obracałoby się jak bączek). Szybka reakcja
+	# na A/D i szybki powrót kół do prosto po puszczeniu klawisza.
+	var max_steer := clampf(0.80 - absf(speed) * 0.016, 0.30, 0.80)
+	var steer_rate := 12.0 if steer_input != 0.0 else 15.0
+	steer = lerpf(steer, steer_input * max_steer, clampf(delta * steer_rate, 0.0, 1.0))
 	var spec: Dictionary = Logic.CARS[car_id]
 	var vmax: float = float(spec["vmax"]) / 3.6
 	# Przyspieszenie MUSI być wyraźnie większe od oporu (wcześniej grat nie ruszał).
@@ -1500,7 +1566,7 @@ func drive(delta: float) -> void:
 		speed = move_toward(speed, 0, 24.0 * delta)
 	if absf(speed) > 0.03:
 		# Skręt słabnie z prędkością — przy 100 km/h auto nie obraca się jak bączek.
-		car_yaw += steer * speed * delta * 0.17 / (1.0 + absf(speed) * 0.09)
+		car_yaw += steer * speed * delta * 0.24 / (1.0 + absf(speed) * 0.075)
 		var forward := Vector3(-sin(car_yaw), 0, -cos(car_yaw))
 		var step_vec := forward * speed * delta
 		var was_colliding := collides_car(car_pos)
@@ -1577,7 +1643,8 @@ func drive(delta: float) -> void:
 	for sp in car.get("spins", []):
 		(sp as Node3D).rotation.x -= speed * delta / 0.34
 	if car.has("steering"):
-		(car["steering"] as Node3D).rotation.z = -steer * 2.2
+		# Kierownica w tę samą stronę co skręt: A (steer>0) = góra kierownicy w lewo.
+		(car["steering"] as Node3D).rotation.z = steer * 2.6
 	# Wskazówki zegarów.
 	var needles: Array = car.get("needles", [])
 	if needles.size() >= 2:
@@ -3320,6 +3387,28 @@ func run_self_test() -> void:
 	touch_held = {"gas": true, "left": true}
 	drive(1.0 / 30.0)
 	chk.call(absf(car_yaw) > 0.001 and absf(car_yaw) < 0.04, "skret-przy-predkosci")
+	# Kierownica obraca się w tę samą stronę co skręt (A = w lewo = +rotation.z).
+	chk.call(car.has("steering") and (car["steering"] as Node3D).rotation.z > 0.0, "kierownica-w-lewo-przy-A")
+	# Mocny skręt przy małej prędkości: sekunda A przy ok. 5 m/s to wyraźny zakręt.
+	gear = 3
+	engine_on = true
+	fuel = 18.0
+	speed = 5.0
+	steer = 0.0
+	car_yaw = 0.0
+	car_pos = Vector3(0, 0, 0)
+	touch_held = {"left": true}
+	for i in range(30):
+		speed = 5.0
+		drive(1.0 / 30.0)
+	chk.call(car_yaw > 0.45, "mocny-skret-mala-predkosc")
+	chk.call(steer > 0.6, "duzy-kat-kol")
+	# Samouczek: panel i tekst kroków widoczne na starcie.
+	has_table = false
+	table_placed = false
+	update_hud()
+	chk.call(tutorial_index() == 1 and tutorial_panel.visible and tutorial_text().contains("SAMOUCZEK"), "samouczek-panel-start")
+	chk.call(tutorial_text().contains("ZESTAW STARTOWY"), "samouczek-krok1-tresc")
 	# Kolizja: przód auta zatrzymuje się przed ścianą.
 	colliders.append(Rect2(10, -1, 2, 2))
 	car_pos = Vector3(5, 0, 0)
@@ -3849,6 +3938,63 @@ func setup_screenshot(which: String) -> void:
 			car_root.position = car_pos
 			camera.global_position = POS_STATION + Vector3(0, 5.5, -24)
 			camera.look_at(POS_STATION + Vector3(0, 1.2, 0), Vector3.UP)
+		"start":
+			# Jak zaczyna się grę: grat, samouczek krok 1, widok kierowcy.
+			has_table = false
+			table_placed = false
+			money = 1000
+			in_car = true
+			fpp = true
+			engine_on = false
+			gear = 0
+			speed = 0.0
+			car_pos = Vector3(-45, 0, 12)
+			car_yaw = 0.0
+			car_root.position = car_pos
+			car_root.rotation.y = car_yaw
+			player_yaw = 0.0
+			pitch = -0.08
+			update_hud()
+			shot_mode = false
+		"kolo":
+			# Praca w garażu: zmiana koła przy aucie, narzędzie w ręku.
+			in_car = false
+			fpp = false
+			car_pos = POS_GARAGE + Vector3(0, 0, -11)
+			car_yaw = 0.0
+			car_root.position = car_pos
+			car_root.rotation.y = car_yaw
+			has_table = true
+			table_placed = true
+			conversion_name = "praca"
+			player_pos = car_pos + Vector3(1.7, 0, -1.35)
+			player_yaw = PI / 2.0
+			player.position = player_pos
+			player.rotation.y = player_yaw + PI
+			player.visible = true
+			# Zapasowe koło oparte obok i lewarek pod autem.
+			var spare := Node3D.new()
+			add_child(spare)
+			spare.position = car_pos + Vector3(1.55, 0.36, -2.3)
+			spare.rotation.y = 0.35
+			Factory.torus(spare, Vector3.ZERO, 0.20, 0.36, mat(Color(0.05, 0.05, 0.06), 0, 0.95), "KoloZapasowe", Vector3(PI / 2.0, 0, 0))
+			cyl(spare, Vector3.ZERO, 0.20, 0.16, mat(Color(0.75, 0.76, 0.8), 0.85, 0.3), "FelgaZapasowa", Vector3(PI / 2.0, 0, 0), 24)
+			box(self, car_pos + Vector3(0.95, 0.16, -1.35), Vector3(0.34, 0.32, 0.5), mat(Color(0.85, 0.15, 0.1), 0.4, 0.5), "Lewarek")
+			make_action_prop("mount")
+			action_prop.global_position = player_pos + Vector3(-0.55, 1.05, -0.2)
+			action_prop.rotation = Vector3(0.4, player_yaw, 0)
+			show_message("🔧 Zmiana koła: odkręć śruby kluczem do kół, zdejmij stare koło i załóż nowe.")
+			camera.global_position = car_pos + Vector3(6.2, 3.0, -7.2)
+			camera.look_at(car_pos + Vector3(0.2, 0.7, -0.4), Vector3.UP)
+		"sklep-kupno":
+			# Zakupy w sklepie: menu sklepu otwarte przy półkach.
+			in_car = false
+			fpp = true
+			player_pos = POS_SHOP + Vector3(0, 0, 7.5)
+			player_yaw = 0.0
+			pitch = -0.05
+			shop_menu()
+			shot_mode = false
 	await get_tree().create_timer(1.2).timeout
 	await RenderingServer.frame_post_draw
 	var img := get_viewport().get_texture().get_image()
