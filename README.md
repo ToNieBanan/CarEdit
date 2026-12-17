@@ -31,8 +31,14 @@ Brak internetu = cisza.
 
 ## Rozgrywka
 Samouczek (stół i narzędzia), zadania i kontrakty bez końca, katalog
-**144 przeróbek**, budowa auta od zera w 12 etapach (wybór karoserii i silnika + reszta części), mega sklep z półkami
-i działami (nazwa i cena po najechaniu, kasa, kradzież = pościg policji
+**144 przeróbek**, budowa auta od zera w 12 etapach (wybór karoserii i silnika + reszta części).
+Wszystkie części budowy i **ZESTAW STARTOWY (650 zł)** stoją na półkach sklepu,
+a **lista zakupów budowy** (menu sklepu/garażu) pokazuje dokładne części, ceny
+i działy, nie znika sama i zamyka się iksem ✕ albo klawiszem X.
+Zakupy z koszyka/wózka można położyć na **półkę w garażu** (jest od startu)
+albo do bagażnika; z półki i z bagażnika wyciągasz rzeczy w ręce i montujesz
+etap budowy. Celowanie na rzecz pokazuje jej kontrolki pod celownikiem.
+Mega sklep z półkami i działami (nazwa i cena po najechaniu, kasa, kradzież = pościg policji
 i **komornik**, bez więzienia), 12 sąsiadów z dialogiem (kupisz auto /
 masz pracę tak-nie / darowizna 5% i pamięć odmowy 7 minut), bank-budynek
 z pożyczką i umową (rata pobierana o 7:00, kara po terminie), myjnia z automatem i płatnością kartą, stacja
@@ -44,8 +50,11 @@ lista zadań z boku ekranu, minimapa z trasą, zapis gry.
 - **Myszka** rozglądanie FPP, **V/F5** widok FPP / zza auta
 - **I** silnik START, **1-4** biegi automatu P R N D
 - **WASD** jazda/chodzenie, **Shift** sprint pieszo, **Spacja** hamulec ręczny
-- **F** wsiądź/wysiądź, **E** akcja (sklep, kasa, montaż, pukanie, bank,
-  myjnia, dystrybutor, ładowarka)
+- **F** wsiądź/wysiądź (z pierwszej osoby kamera wchodzi drzwiami na fotel),
+  produkt do koszyka, wyciągnij z półki/bagażnika w ręce
+- **E** akcja (sklep, kasa, montaż, pukanie, bank, myjnia, dystrybutor,
+  ładowarka), połóż zakupy na półkę w garażu / do bagażnika, lista półki
+- **X** zamknij listę zakupów budowy (pieszo)
 - **N** telefon/nawigacja, **U** aktualizacje, **J** praca/kontrakt,
   **H** pomoc drogowa (tylko zakopany/bez paliwa), **C** zmiana auta pieszo w garażu
 - **L** światła, **Q/Z/X** kierunkowskazy, **B** pasy, **K** maska,
