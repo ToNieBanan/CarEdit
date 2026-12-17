@@ -132,6 +132,15 @@ var till_total_label: Label3D
 var scanner_beam: MeshInstance3D
 var shop_basket_stand_pos: Vector3 = Vector3.ZERO
 var shop_cart_stand_pos: Vector3 = Vector3.ZERO
+# Zakupy po zapłacie: półka w garażu (od startu), bagażnik i ręce gracza.
+var garage_shelf_items: Array = [] # zapłacone rzeczy leżące na półce w garażu
+var garage_shelf_node: Node3D
+var garage_shelf_contents: Node3D
+var garage_shelf_pos: Vector3 = Vector3.ZERO
+var trunk_items: Array = [] # zapłacone rzeczy w bagażniku auta
+var held_item: Dictionary = {} # jedna zapłacona rzecz niesiona w rękach
+var held_node: Node3D
+var shopping_list_open: bool = false # lista zakupów budowy — nie znika sama
 
 # --- HUD ---
 var hud_money: Label
@@ -145,6 +154,9 @@ var hud_nav: Label
 var hud_crosshair: Label
 var shop_panel: PanelContainer
 var shop_panel_label: Label
+var shopping_list_panel: PanelContainer
+var shopping_list_label: Label
+var shopping_list_close: Button
 var tutorial_panel: PanelContainer
 var tutorial_label: Label
 var minimap: Control
@@ -423,7 +435,27 @@ func build_garage(world: Node3D) -> void:
 	world.add_child(garage_lamp)
 	for lx in [-3.5, 3.5]:
 		box(world, POS_GARAGE + Vector3(lx, 4.35, 0), Vector3(2.2, 0.08, 0.45), mat(Color(1, 0.98, 0.9), 0, 0.4, 1.5), "LampaGarazu")
-	interactables.append({"pos": POS_GARAGE, "radius": 6.5, "label": "E akcja — garaż: montaż/budowa • C zmień auto", "action": "garage"})
+	interactables.append({"pos": POS_GARAGE, "radius": 6.5, "label": "Garaż\n[E] menu: montaż / budowa / lista zakupów • [C] zmień auto", "action": "garage"})
+	# Półka w garażu jest od samego startu gry — tu odkładasz zakupy
+	# z koszyka/wózka/bagażnika i bierzesz je z powrotem w ręce.
+	garage_shelf_pos = POS_GARAGE + Vector3(3.9, 1.25, 4.65)
+	garage_shelf_node = Node3D.new()
+	garage_shelf_node.position = POS_GARAGE + Vector3(3.9, 0, 4.65)
+	world.add_child(garage_shelf_node)
+	var shelf_frame := mat(Color(0.32, 0.35, 0.42), 0.75, 0.4)
+	var shelf_board := mat(Color(0.62, 0.44, 0.26), 0, 0.8)
+	for sx in [-1.0, 1.0]:
+		box(garage_shelf_node, Vector3(sx * 1.95, 1.25, 0), Vector3(0.12, 2.5, 0.72), shelf_frame, "SlupPolkiGarazu")
+		box(garage_shelf_node, Vector3(sx * 1.95, 0.06, 0), Vector3(0.34, 0.12, 0.9), shelf_frame, "StopaPolkiGarazu")
+	for lvl in range(3):
+		box(garage_shelf_node, Vector3(0, 0.42 + float(lvl) * 0.82, 0), Vector3(4.0, 0.09, 0.78), shelf_board, "PolkaGarazu")
+		box(garage_shelf_node, Vector3(0, 0.42 + float(lvl) * 0.82, -0.41), Vector3(4.0, 0.14, 0.04), mat(Color(1, 0.82, 0.15), 0, 0.5), "KrawedzPolkiGarazu")
+	box(garage_shelf_node, Vector3(0, 2.62, 0), Vector3(4.0, 0.1, 0.78), shelf_frame, "GoraPolkiGarazu")
+	sign_label(garage_shelf_node, Vector3(0, 2.92, -0.2), "📦 PÓŁKA W GARAŻU\nceluj + [E] połóż / [F] weź", 62, Color(1, 0.9, 0.4), Vector3(0, PI, 0))
+	garage_shelf_contents = Node3D.new()
+	garage_shelf_contents.name = "ZawartoscPolki"
+	garage_shelf_node.add_child(garage_shelf_contents)
+	refresh_garage_shelf()
 	garage_table_node = Node3D.new()
 	garage_table_node.position = POS_GARAGE + Vector3(-4.2, 0, 2.5)
 	world.add_child(garage_table_node)
@@ -447,6 +479,56 @@ func refresh_garage_table() -> void:
 		box(garage_table_node, Vector3(-1.0 + float(i % 6) * 0.4, 1.08, -0.2 + float(i / 6) * 0.4), Vector3(0.3, 0.09, 0.12), mat(tool_colors[i % 4], 0.4, 0.5), "Narzedzie_" + str(key))
 		i += 1
 	sign_label(garage_table_node, Vector3(0, 1.9, -0.4), "STÓŁ PRO" if table_pro else "STÓŁ WARSZTATOWY", 64, Color(1, 0.9, 0.4))
+
+func refresh_garage_shelf() -> void:
+	# Rzeczy na półce widać naprawdę — każda leży na swojej desce.
+	if garage_shelf_contents == null:
+		return
+	for child in garage_shelf_contents.get_children():
+		garage_shelf_contents.remove_child(child)
+		child.free()
+	for i in range(garage_shelf_items.size()):
+		var it: Dictionary = garage_shelf_items[i]
+		var holder := Node3D.new()
+		var lvl := mini(2, i / 5)
+		holder.position = Vector3(-1.2 + float(i % 5) * 0.6, 0.72 + float(lvl) * 0.82, 0)
+		holder.rotation.y = PI + float(i % 3 - 1) * 0.18
+		holder.scale = Vector3.ONE * 0.78
+		garage_shelf_contents.add_child(holder)
+		shop_item_visual(holder, it, str(it.get("dzial", "")), Color.from_hsv(fmod(float(i) * 0.19, 1.0), 0.55, 0.9))
+		var lbl := sign_label(holder, Vector3(0, -0.52, -0.42), shop_tag_name(it), 40, Color(1, 0.95, 0.6), Vector3(0, PI, 0))
+		lbl.name = "NazwaNaPolce"
+
+func hands_free() -> bool:
+	return held_item.is_empty() and carried_item.is_empty()
+
+func refresh_held_visual() -> void:
+	if held_node:
+		held_node.queue_free()
+		held_node = null
+	if held_item.is_empty():
+		return
+	held_node = Node3D.new()
+	add_child(held_node)
+	held_node.scale = Vector3.ONE * 0.8
+	shop_item_visual(held_node, held_item, str(held_item.get("dzial", "")), Color(0.85, 0.55, 0.2))
+
+func take_into_hands(it: Dictionary, from_where: String) -> bool:
+	if not hands_free():
+		var busy := str(held_item.get("nazwa", carried_item.get("nazwa", "")))
+		show_message("Masz zajęte ręce: %s. Połóż to najpierw na półce w garażu [E] albo w bagażniku [E/F]." % busy)
+		play_sound("error")
+		return false
+	held_item = it.duplicate()
+	refresh_held_visual()
+	play_sound("click")
+	show_message("Wziąłeś w ręce %s: %s ✓ Celuj na półkę/bagażnik [E/F], żeby odłożyć, albo użyj w garażu [E]." % [from_where, str(it.get("nazwa", ""))])
+	update_hud()
+	return true
+
+func clear_held() -> void:
+	held_item = {}
+	refresh_held_visual()
 
 func build_shop(world: Node3D) -> void:
 	# Mega sklep: hala z półkami i działami, wejście od południa (+Z).
@@ -584,8 +666,8 @@ func build_shop(world: Node3D) -> void:
 	box(cashier_node, Vector3(0, 1.82, 0.12), Vector3(0.44, 0.07, 0.3), mat(Color(0.1, 0.45, 0.25), 0, 0.7), "DaszekKasjera")
 	box(cashier_node, Vector3(0.14, 1.18, 0.15), Vector3(0.16, 0.1, 0.02), mat(Color.WHITE, 0, 0.6), "IdentyfikatorKasjera")
 	sign_label(cashier_node, Vector3(0, 2.3, 0), "Dzień dobry! Wyłóż produkty na taśmę 🙂", 50, Color.WHITE)
-	interactables.append({"pos": till + Vector3(0, 0, 1.2), "radius": 2.8, "label": "Kasa — Wyłóż produkty [U]", "action": "till"})
-	interactables.append({"pos": POS_SHOP + Vector3(0, 0, 14.5), "radius": 4.5, "label": "E akcja — menu sklepu • F wsiądź/wysiądź", "action": "shop_menu"})
+	interactables.append({"pos": till + Vector3(0, 0, 1.2), "radius": 2.8, "label": "Kasa\n[U] wyłóż produkty na taśmę • [E] kasjer", "action": "till"})
+	interactables.append({"pos": POS_SHOP + Vector3(0, 0, 14.5), "radius": 4.5, "label": "Sklep auto-części\n[E] menu sklepu • [F] wsiądź do auta", "action": "shop_menu"})
 
 func shop_tag_name(it: Dictionary) -> String:
 	# Krótka, czytelna nazwa na cenówkę półki (pełna nazwa jest w celowniku i panelu).
@@ -639,6 +721,23 @@ func shop_tag_name(it: Dictionary) -> String:
 		"narzedzie_szpadel": return "Szpadel"
 		"narzedzie_zestaw_mycie": return "Zestaw do mycia"
 		"narzedzie_spawarka": return "Spawarka"
+		"zestaw_startowy": return "⭐ ZESTAW STARTOWY"
+		"karoseria_hatchback": return "Karoseria hatchback"
+		"karoseria_sedan": return "Karoseria sedan"
+		"karoseria_pickup": return "Karoseria pickup"
+		"karoseria_sportowa": return "Karoseria sportowa"
+		"silnik_benzyna_slaby": return "Silnik benz. słaby"
+		"silnik_benzyna_mocny": return "Silnik benz. mocny"
+		"silnik_elektryczny": return "Silnik elektryczny"
+		"skrzynia_automat": return "Skrzynia P R N D"
+		"kola_zestaw": return "Koła x4 do budowy"
+		"hamulce_zestaw": return "Hamulce komplet"
+		"zawieszenie_zestaw": return "Zawieszenie komplet"
+		"wnetrze_zestaw": return "Wnętrze komplet"
+		"swiatla_zestaw": return "Światła komplet"
+		"szyby_zestaw": return "Szyby z ramkami"
+		"wydech_zestaw": return "Wydech kompletny"
+		"chlodnica": return "Chłodnica komplet"
 		_: return str(it.get("nazwa", "Produkt"))
 
 func make_basket_visual(node: Node3D) -> void:
@@ -746,7 +845,7 @@ func shop_item_detail(node: Node3D, it: Dictionary, dept: String, c: Color) -> v
 	var metal := mat(Color(0.62, 0.65, 0.7), 0.92, 0.26)
 	var dark := mat(Color(0.08, 0.08, 0.1), 0.3, 0.85)
 	var chrome := mat(Color(0.9, 0.92, 0.96), 0.95, 0.16)
-	if id in ["silnik_v4", "silnik_mocniejszy", "naprawa_silnika"]:
+	if id in ["silnik_v4", "silnik_mocniejszy", "naprawa_silnika", "silnik_benzyna_slaby", "silnik_benzyna_mocny"]:
 		# Głowice V, kolektor dolotowy, przepustnica, alternator, rozrusznik, miarka oleju.
 		for sx in [-1.0, 1.0]:
 			box(node, Vector3(sx * 0.24, 0.3, 0), Vector3(0.24, 0.18, 0.46), mat(c.darkened(0.15), 0.65, 0.32), "GlowicaV", Vector3(0, 0, sx * 0.42))
@@ -762,7 +861,7 @@ func shop_item_detail(node: Node3D, it: Dictionary, dept: String, c: Color) -> v
 		if id.contains("turbo"):
 			cyl(node, Vector3(0.42, 0.28, 0.2), 0.16, 0.14, chrome, "TurboSlimak", Vector3(PI / 2.0, 0, 0), 24)
 			cyl(node, Vector3(0.42, 0.28, 0.28), 0.08, 0.04, dark, "TurboWlot", Vector3(PI / 2.0, 0, 0), 20)
-	elif id in ["opony_nowe", "opony_terenowe", "kola_zimowe", "felgi_sportowe"]:
+	elif id in ["opony_nowe", "opony_terenowe", "kola_zimowe", "felgi_sportowe", "kola_zestaw"]:
 		for i in range(14):
 			var a := TAU * float(i) / 14.0
 			box(node, Vector3(sin(a) * 0.33, cos(a) * 0.33, 0), Vector3(0.09, 0.055, 0.27), dark, "BieznikOpony", Vector3(0, 0, -a))
@@ -771,14 +870,14 @@ func shop_item_detail(node: Node3D, it: Dictionary, dept: String, c: Color) -> v
 			cyl(node, Vector3(sin(a2) * 0.075, cos(a2) * 0.075, 0.16), 0.022, 0.035, chrome, "SrubaKola", Vector3(PI / 2.0, 0, 0), 10)
 		cyl(node, Vector3(0, 0, 0.16), 0.055, 0.04, mat(Color(0.9, 0.65, 0.1), 0.8, 0.25), "DekielekFelgi", Vector3(PI / 2.0, 0, 0), 18)
 		cyl(node, Vector3(0.22, 0.22, 0.13), 0.016, 0.09, dark, "Wentyl", Vector3(PI / 2.0, 0, 0), 8)
-	elif id in ["tarcze_hamulcowe", "zaciski_sportowe"]:
+	elif id in ["tarcze_hamulcowe", "zaciski_sportowe", "hamulce_zestaw"]:
 		cyl(node, Vector3(0, 0, 0.055), 0.11, 0.03, dark, "PiastaTarczy", Vector3(PI / 2.0, 0, 0), 24)
 		for i in range(5):
 			var a := TAU * float(i) / 5.0
 			cyl(node, Vector3(sin(a) * 0.065, cos(a) * 0.065, 0.075), 0.018, 0.025, chrome, "SrubaTarczy", Vector3(PI / 2.0, 0, 0), 10)
 		box(node, Vector3(0.18, 0.16, 0.11), Vector3(0.1, 0.13, 0.025), mat(Color.WHITE, 0, 0.5), "NapisZacisku")
 		sign_label(node, Vector3(0.18, 0.16, 0.13), "SPORT", 34, Color(0.85, 0.05, 0.05))
-	elif id == "fotele_skorzane":
+	elif id in ["fotele_skorzane", "wnetrze_zestaw"]:
 		for sx in [-1.0, 1.0]:
 			box(node, Vector3(sx * 0.27, -0.08, 0), Vector3(0.1, 0.24, 0.5), mat(c.darkened(0.2), 0, 0.9), "BoczekFotela")
 			box(node, Vector3(sx * 0.16, 0.2, 0.16), Vector3(0.018, 0.5, 0.018), mat(Color.WHITE, 0, 0.7), "SzewFotela")
@@ -818,7 +917,69 @@ func shop_item_visual(node: Node3D, it: Dictionary, dept: String, c: Color) -> v
 	var blue_m := mat(Color(0.1, 0.35, 0.9), 0.3, 0.45)
 	var yellow_m := mat(Color(1, 0.78, 0.1), 0.25, 0.5)
 	# --- Produkty rozpoznawalne na oko: każdy ma własny kształt, nie pudełko. ---
-	if id == "turbo_kit":
+	if id == "zestaw_startowy":
+		# Stół + skrzynka narzędzi + wielka gwiazdka: od razu widać zestaw.
+		box(node, Vector3(-0.12, 0.12, -0.05), Vector3(0.72, 0.08, 0.44), mat(Color(0.62, 0.42, 0.22), 0, 0.8), "StolZestawuStartowego")
+		for sx in [-1.0, 1.0]:
+			for sz in [-1.0, 1.0]:
+				box(node, Vector3(-0.12 + sx * 0.31, -0.16, -0.05 + sz * 0.17), Vector3(0.06, 0.5, 0.06), metal, "NogaStoluZestawu")
+		box(node, Vector3(0.28, -0.22, 0.12), Vector3(0.42, 0.26, 0.3), red_m, "SkrzynkaZestawuStartowego")
+		box(node, Vector3(0.28, -0.06, 0.12), Vector3(0.26, 0.06, 0.08), dark, "UchwytSkrzynkiZestawu")
+		for i in range(3):
+			box(node, Vector3(-0.32 + float(i) * 0.18, 0.24, 0.02), Vector3(0.045, 0.22, 0.045), chrome, "NarzedzieZestawu", Vector3(0, 0, -0.35 + float(i) * 0.35))
+		sign_label(node, Vector3(0, 0.52, 0.12), "⭐ START ⭐", 58, yellow_m.albedo_color)
+	elif id.begins_with("karoseria_"):
+		# Karoseria na kozłach: kształt zależy od typu, bez kół i silnika.
+		var body_c := mat(c, 0.85, 0.28)
+		var glass_c := mat(Color(0.55, 0.8, 0.95, 0.55), 0.5, 0.15)
+		box(node, Vector3(0, -0.18, 0), Vector3(0.94, 0.3, 0.5), body_c, "KaroseriaBudowy")
+		if id == "karoseria_pickup":
+			box(node, Vector3(-0.28, 0.12, 0), Vector3(0.42, 0.34, 0.46), body_c, "KabinaPickupaBudowy")
+			box(node, Vector3(-0.28, 0.16, 0.24), Vector3(0.34, 0.22, 0.02), glass_c, "SzybaPickupaBudowy")
+			box(node, Vector3(0.3, 0.02, 0), Vector3(0.42, 0.16, 0.48), mat(c.darkened(0.25), 0.7, 0.4), "PakaPickupaBudowy")
+		elif id == "karoseria_sportowa":
+			box(node, Vector3(-0.04, 0.08, 0), Vector3(0.58, 0.2, 0.44), glass_c, "KabinaSportowejBudowy", Vector3(0, 0, -0.08))
+			box(node, Vector3(0.42, 0.12, 0), Vector3(0.2, 0.06, 0.5), dark, "SkrzydloSportowejBudowy", Vector3(0, 0, 0.25))
+		elif id == "karoseria_sedan":
+			box(node, Vector3(-0.06, 0.12, 0), Vector3(0.52, 0.3, 0.44), glass_c, "KabinaSedanaBudowy")
+			box(node, Vector3(0.38, -0.02, 0), Vector3(0.24, 0.12, 0.46), body_c, "BagaznikSedanaBudowy")
+		else:
+			box(node, Vector3(-0.02, 0.12, 0), Vector3(0.56, 0.32, 0.44), glass_c, "KabinaHatchbackaBudowy")
+			box(node, Vector3(0.3, 0.08, 0), Vector3(0.08, 0.3, 0.44), body_c, "KlapaHatchbackaBudowy", Vector3(0, 0, -0.35))
+		for sx in [-1.0, 1.0]:
+			cyl(node, Vector3(sx * 0.3, -0.42, 0.2), 0.13, 0.04, dark, "NadkoleKaroserii", Vector3(PI / 2.0, 0, 0), 22)
+			box(node, Vector3(sx * 0.32, -0.52, 0), Vector3(0.12, 0.2, 0.34), mat(Color(0.9, 0.55, 0.1), 0.4, 0.6), "KoziolekKaroserii")
+		sign_label(node, Vector3(0, 0.42, 0.28), "KAROSERIA", 42, Color.WHITE)
+	elif id == "silnik_elektryczny":
+		cyl(node, Vector3(-0.18, 0, 0), 0.27, 0.42, mat(Color(0.2, 0.65, 0.35), 0.7, 0.3), "SilnikElektrycznyKorpus", Vector3(0, 0, PI / 2.0), 26)
+		for i in range(6):
+			var a := TAU * float(i) / 6.0
+			box(node, Vector3(-0.18, sin(a) * 0.28, cos(a) * 0.28), Vector3(0.4, 0.045, 0.045), metal, "ZeberkoSilnikaEV")
+		box(node, Vector3(0.32, -0.08, 0), Vector3(0.36, 0.42, 0.42), mat(Color(0.12, 0.16, 0.24), 0.5, 0.45), "BateriaSilnikaEV")
+		sign_label(node, Vector3(0.32, -0.08, 0.23), "EV ⚡", 58, Color(0.45, 1, 0.6))
+		cyl(node, Vector3(0.12, 0.3, 0.12), 0.03, 0.4, mat(Color(1, 0.55, 0.05), 0.3, 0.55), "KabelWysokiegoNapiecia", Vector3(0, 0, -0.8), 12)
+	elif id == "skrzynia_automat":
+		box(node, Vector3(-0.08, -0.08, 0), Vector3(0.58, 0.42, 0.44), metal, "ObudowaSkrzyniAutomat")
+		cyl(node, Vector3(0.32, -0.08, 0), 0.17, 0.22, dark, "KonwerterSkrzyni", Vector3(0, 0, PI / 2.0), 24)
+		for i in range(4):
+			box(node, Vector3(-0.28 + float(i) * 0.13, 0.16, 0.23), Vector3(0.07, 0.16, 0.015), mat(Color(0.1, 0.14, 0.2), 0.5, 0.4), "ZeberkoSkrzyni")
+		cyl(node, Vector3(-0.08, 0.3, 0.05), 0.025, 0.34, chrome, "DzwigniaSkrzyniSklep", Vector3(0, 0, -0.35), 12)
+		Factory.sphere(node, Vector3(0.0, 0.46, 0.05), 0.065, dark, "GalkaSkrzyniSklep")
+		sign_label(node, Vector3(-0.08, -0.08, 0.24), "P R N D", 54, Color(0.45, 1, 0.6))
+	elif id == "zawieszenie_zestaw":
+		for sx in [-1.0, 1.0]:
+			cyl(node, Vector3(sx * 0.26, 0, 0), 0.07, 0.72, mat(Color(0.2, 0.45, 0.9), 0.6, 0.35), "AmortyzatorZawieszenia", Vector3(0, 0, sx * 0.12), 18)
+			for i in range(5):
+				Factory.torus(node, Vector3(sx * 0.26 + sx * float(i - 2) * 0.012, -0.28 + float(i) * 0.14, 0), 0.1, 0.15, red_m, "SprezynaZawieszenia", Vector3(PI / 2.0, 0, 0))
+			box(node, Vector3(sx * 0.26, -0.44, 0), Vector3(0.3, 0.07, 0.24), dark, "WahaczZawieszenia", Vector3(0, 0, sx * 0.15))
+	elif id == "szyby_zestaw":
+		for i in range(3):
+			var gx := -0.28 + float(i) * 0.28
+			box(node, Vector3(gx, 0.02, -0.08 + float(i) * 0.08), Vector3(0.44, 0.56, 0.025), mat(Color(0.62, 0.85, 0.97, 0.5), 0.6, 0.12), "SzybaZestawu", Vector3(-0.12, -0.18 + float(i) * 0.18, 0))
+			box(node, Vector3(gx, 0.32, -0.06 + float(i) * 0.08), Vector3(0.46, 0.045, 0.035), dark, "RamkaSzybyZestawu", Vector3(-0.12, -0.18 + float(i) * 0.18, 0))
+			box(node, Vector3(gx, -0.28, -0.1 + float(i) * 0.08), Vector3(0.46, 0.045, 0.035), dark, "RamkaSzybyZestawuDol", Vector3(-0.12, -0.18 + float(i) * 0.18, 0))
+		sign_label(node, Vector3(0, 0.48, 0.16), "SZYBY", 46, Color(0.65, 0.9, 1))
+	elif id == "turbo_kit":
 		cyl(node, Vector3(-0.08, 0.02, 0), 0.27, 0.2, chrome, "TurboSlimakDuzy", Vector3(PI / 2.0, 0, 0), 28)
 		cyl(node, Vector3(-0.08, 0.02, 0.12), 0.15, 0.05, dark, "TurboWlotDuzy", Vector3(PI / 2.0, 0, 0), 24)
 		for i in range(6):
@@ -827,7 +988,7 @@ func shop_item_visual(node: Node3D, it: Dictionary, dept: String, c: Color) -> v
 		cyl(node, Vector3(0.3, 0.22, 0), 0.09, 0.34, metal, "RuraTurbo", Vector3(0, 0, -0.7), 18)
 		cyl(node, Vector3(0.34, -0.2, 0), 0.07, 0.3, red_m, "WazTurbo", Vector3(0, 0, 0.5), 16)
 		sign_label(node, Vector3(-0.08, 0.02, 0.19), "TURBO", 44, Color.WHITE)
-	elif id == "wydech_sportowy":
+	elif id in ["wydech_sportowy", "wydech_zestaw"]:
 		cyl(node, Vector3(-0.08, -0.08, 0), 0.19, 0.58, chrome, "TlumikSportowy", Vector3(0, 0, PI / 2.0), 24)
 		cyl(node, Vector3(0.32, -0.08, 0), 0.085, 0.2, dark, "KoncowkaWydechu", Vector3(0, 0, PI / 2.0), 20)
 		cyl(node, Vector3(0.42, -0.08, 0), 0.065, 0.03, mat(Color(0.02, 0.02, 0.02), 0, 0.9), "OtworWydechu", Vector3(0, 0, PI / 2.0), 18)
@@ -835,7 +996,7 @@ func shop_item_visual(node: Node3D, it: Dictionary, dept: String, c: Color) -> v
 		for i in range(3):
 			box(node, Vector3(-0.24 + float(i) * 0.16, -0.08, 0.19), Vector3(0.05, 0.3, 0.02), red_m, "PasekTlumika")
 		sign_label(node, Vector3(-0.08, 0.24, 0.1), "SPORT 🔊", 46, Color(0.85, 0.1, 0.08))
-	elif id == "chlodnica_sportowa":
+	elif id in ["chlodnica_sportowa", "chlodnica"]:
 		box(node, Vector3(0, 0, -0.05), Vector3(0.72, 0.56, 0.09), mat(Color(0.16, 0.18, 0.22), 0.7, 0.4), "ChlodnicaRamka")
 		for i in range(9):
 			box(node, Vector3(-0.3 + float(i) * 0.075, 0, 0.01), Vector3(0.03, 0.48, 0.03), metal, "ZeberkoChlodnicy")
@@ -1067,7 +1228,7 @@ func shop_item_visual(node: Node3D, it: Dictionary, dept: String, c: Color) -> v
 			for i in range(5):
 				var a := TAU * float(i) / 5.0
 				box(node, Vector3(cfg[0] + sin(a) * cfg[3] * 0.42, cfg[1] + cos(a) * cfg[3] * 0.42, cfg[2] + 0.09), Vector3(0.055, cfg[3] * 0.85, 0.035), chrome, "RamieFelgiSportowej", Vector3(0, 0, -a))
-	elif id in ["opony_nowe", "opony_terenowe", "kola_zimowe"]:
+	elif id in ["opony_nowe", "opony_terenowe", "kola_zimowe", "kola_zestaw"]:
 		# Koło z przodu + drugie z tyłu; terenowe mają wielki bieżnik, zimowe płatki.
 		for cfg in [[0.24, -0.14, -0.16, 0.26], [-0.12, 0.04, 0.08, 0.34]]:
 			cyl(node, Vector3(cfg[0], cfg[1], cfg[2]), cfg[3], 0.24, mat(Color(0.05, 0.05, 0.06), 0, 0.95), "OponaNaPolce", Vector3(PI / 2.0, 0, 0), 30)
@@ -1099,7 +1260,7 @@ func shop_item_visual(node: Node3D, it: Dictionary, dept: String, c: Color) -> v
 		box(node, Vector3(0, 0, 0), Vector3(0.34, 0.5, 0.1), mat(Color(0.95, 0.95, 0.97), 0.2, 0.5), "PudelkoTelefonu")
 		box(node, Vector3(0, 0.02, 0.06), Vector3(0.16, 0.34, 0.02), mat(Color(0.05, 0.05, 0.08), 0.5, 0.3), "TelefonNaPolce")
 		box(node, Vector3(0, 0.02, 0.075), Vector3(0.14, 0.3, 0.008), mat(Color(0.15, 0.55, 0.9), 0, 0.3, 1.0), "EkranTelefonu")
-	elif id in ["silnik_v4", "silnik_mocniejszy", "naprawa_silnika"]:
+	elif id in ["silnik_v4", "silnik_mocniejszy", "naprawa_silnika", "silnik_benzyna_slaby", "silnik_benzyna_mocny"]:
 		box(node, Vector3(0, -0.05, 0), Vector3(0.66, 0.42, 0.52), mat(Color(0.3, 0.32, 0.36), 0.8, 0.35), "BlokSilnika")
 		box(node, Vector3(0, 0.26, 0), Vector3(0.5, 0.16, 0.42), mat(c, 0.5, 0.4), "PokrywaSilnika")
 		for i in range(4):
@@ -1111,16 +1272,21 @@ func shop_item_visual(node: Node3D, it: Dictionary, dept: String, c: Color) -> v
 		for i in range(5):
 			var a := TAU * float(i) / 5.0
 			box(node, Vector3(sin(a) * 0.1, cos(a) * 0.1, 0.13), Vector3(0.06, 0.2, 0.04), metal, "RamieFelgi", Vector3(0, 0, -a))
-	elif id == "tarcze_hamulcowe":
+	elif id in ["tarcze_hamulcowe", "hamulce_zestaw"]:
 		cyl(node, Vector3.ZERO, 0.27, 0.045, mat(Color(0.68, 0.7, 0.74), 0.95, 0.3), "TarczaHamulcowa", Vector3(PI / 2.0, 0, 0), 32)
 		for i in range(8):
 			var a := TAU * float(i) / 8.0
 			cyl(node, Vector3(sin(a) * 0.19, cos(a) * 0.19, 0.03), 0.02, 0.02, dark, "OtworTarczy", Vector3(PI / 2.0, 0, 0), 10)
 		box(node, Vector3(0.18, 0.16, 0.05), Vector3(0.14, 0.2, 0.1), mat(Color(0.85, 0.08, 0.08), 0.3, 0.4), "ZaciskHamulca")
-	elif id == "fotele_skorzane":
+	elif id in ["fotele_skorzane", "wnetrze_zestaw"]:
 		box(node, Vector3(0, -0.18, 0), Vector3(0.52, 0.15, 0.52), mat(c, 0, 0.85), "SiedziskoFotela")
 		box(node, Vector3(0, 0.18, 0.24), Vector3(0.52, 0.62, 0.13), mat(c, 0, 0.85), "OparcieFotela")
 		box(node, Vector3(0, 0.58, 0.27), Vector3(0.3, 0.17, 0.1), mat(c, 0, 0.85), "ZaglowekFotela")
+		if id == "wnetrze_zestaw":
+			Factory.torus(node, Vector3(-0.42, 0.28, -0.18), 0.13, 0.18, dark, "KierownicaWnetrza", Vector3(PI / 2.0, 0, 0))
+			box(node, Vector3(0.34, 0.3, -0.18), Vector3(0.42, 0.2, 0.08), dark, "ZegaryWnetrza")
+			cyl(node, Vector3(0.26, 0.3, -0.13), 0.06, 0.03, mat(Color.WHITE, 0.3, 0.4), "ZegarWnetrza", Vector3(PI / 2.0, 0, 0), 18)
+			cyl(node, Vector3(0.43, 0.3, -0.13), 0.06, 0.03, mat(Color.WHITE, 0.3, 0.4), "ZegarWnetrza2", Vector3(PI / 2.0, 0, 0), 18)
 	elif name_l.contains("kierownic"):
 		var rim := MeshInstance3D.new()
 		var torus := TorusMesh.new()
@@ -1217,7 +1383,7 @@ func build_bank(world: Node3D) -> void:
 	lamp.light_energy = 0.9
 	lamp.omni_range = 16.0
 	world.add_child(lamp)
-	interactables.append({"pos": counter + Vector3(0, 0, 1.6), "radius": 3.0, "label": "E — lada banku: pożyczka / spłata", "action": "bank"})
+	interactables.append({"pos": counter + Vector3(0, 0, 1.6), "radius": 3.0, "label": "Lada banku\n[E] pożyczka / spłata raty", "action": "bank"})
 
 func build_carwash(world: Node3D) -> void:
 	var wall := mat(Color(0.35, 0.75, 0.95), 0.2, 0.6)
@@ -1232,7 +1398,7 @@ func build_carwash(world: Node3D) -> void:
 	box(world, machine + Vector3(0, 0.8, 0), Vector3(0.8, 1.6, 0.55), mat(Color(0.25, 0.28, 0.34), 0.6, 0.4), "AutomatMyjni", Vector3.ZERO, true)
 	box(world, machine + Vector3(0, 1.25, 0.3), Vector3(0.55, 0.45, 0.04), mat(Color(0.1, 0.5, 0.8), 0, 0.3, 0.9), "EkranAutomatu")
 	sign_label(world, machine + Vector3(0, 2.15, 0), "AUTOMAT 💳", 72, Color(0.4, 0.85, 1))
-	interactables.append({"pos": machine, "radius": 2.8, "label": "E — automat myjni: program i płatność kartą", "action": "carwash"})
+	interactables.append({"pos": machine, "radius": 2.8, "label": "Automat myjni\n[E] program mycia i płatność kartą", "action": "carwash"})
 
 func build_station(world: Node3D) -> void:
 	# Stacja benzynowa i ładowarki EV OBOK siebie, wspólny plac i sklepik.
@@ -1255,7 +1421,7 @@ func build_station(world: Node3D) -> void:
 		sign_label(world, pump + Vector3(0, 1.38, -0.38), "0,00 zł\n0,00 l", 52, Color(0.6, 1, 0.7), Vector3(0, PI, 0))
 		box(world, pump + Vector3(0.55, 1.05, 0), Vector3(0.14, 0.42, 0.2), mat(Color(0.12, 0.12, 0.14), 0.4, 0.6), "Pistolet", Vector3(0, 0, 0.25))
 		cyl(world, pump + Vector3(0.52, 0.55, 0), 0.035, 0.95, mat(Color(0.08, 0.08, 0.09), 0, 0.9), "WazDystrybutora", Vector3(0, 0, 0.18))
-		interactables.append({"pos": pump, "radius": 3.2, "label": "E — dystrybutor: chwyć pistolet i tankuj (6,50 zł/l)", "action": "fuel"})
+		interactables.append({"pos": pump, "radius": 3.2, "label": "Dystrybutor\n[E] chwyć pistolet i tankuj (6,50 zł/l)", "action": "fuel"})
 	# Ładowarki EV z kablami i wtyczkami.
 	for i in range(2):
 		var chg := POS_STATION + Vector3(4.5 + float(i) * 6.0, 0, 0)
@@ -1264,7 +1430,7 @@ func build_station(world: Node3D) -> void:
 		sign_label(world, chg + Vector3(0, 1.48, -0.36), "EV ⚡\n0 kWh", 52, Color(0.6, 1, 0.7), Vector3(0, PI, 0))
 		box(world, chg + Vector3(-0.52, 1.1, 0), Vector3(0.16, 0.34, 0.22), mat(Color(0.15, 0.7, 0.3), 0.3, 0.5), "WtyczkaEV")
 		cyl(world, chg + Vector3(-0.5, 0.55, 0), 0.035, 0.95, mat(Color(0.08, 0.08, 0.09), 0, 0.9), "KabelLadowarki", Vector3(0, 0, -0.15))
-		interactables.append({"pos": chg, "radius": 3.2, "label": "E — ładowarka EV: podepnij kabel (1,80 zł/kWh)", "action": "charge"})
+		interactables.append({"pos": chg, "radius": 3.2, "label": "Ładowarka EV\n[E] podepnij kabel (1,80 zł/kWh)", "action": "charge"})
 	# Sklepik stacji.
 	building_shell(world, POS_STATION + Vector3(0, 0, 13.5), Vector3(14, 4.2, 7), mat(Color(0.92, 0.88, 0.8), 0, 0.8), mat(Color(0.7, 0.2, 0.15), 0, 0.7), -1.0, 2.6)
 	sign_label(world, POS_STATION + Vector3(0, 5.2, 9.7), "SKLEPIK", 120, Color(0.85, 0.2, 0.12), Vector3(0, PI, 0))
@@ -1307,7 +1473,7 @@ func build_houses(world: Node3D) -> void:
 		bubble.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		bubble.pixel_size = 0.0032
 		houses.append({"pos": pos, "door_pos": door_pos, "door_side": door_side, "neighbor": nb, "npc": npc, "bubble": bubble, "out": false, "door": door_pivot})
-		interactables.append({"pos": door_pos, "radius": 2.4, "label": "E — zapukaj do drzwi: " + str(nb["imie"]), "action": "neighbor", "data": i})
+		interactables.append({"pos": door_pos, "radius": 2.4, "label": "Drzwi: " + str(nb["imie"]) + "\n[E] zapukaj (praca / sprzedaż / darowizna)", "action": "neighbor", "data": i})
 
 func spawn_car() -> void:
 	if car_root:
@@ -1458,6 +1624,51 @@ func build_hud() -> void:
 	shop_panel_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	shop_panel.add_child(shop_panel_label)
 	shop_panel.visible = false
+	# Lista zakupów budowy auta: TRWAŁA — nie znika po kilku sekundach.
+	# Zamyka ją tylko gracz iksem (albo klawiszem X pieszo).
+	shopping_list_panel = PanelContainer.new()
+	shopping_list_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	shopping_list_panel.offset_left = -478
+	shopping_list_panel.offset_right = -12
+	shopping_list_panel.offset_top = 76
+	shopping_list_panel.offset_bottom = 706
+	var list_style := StyleBoxFlat.new()
+	list_style.bg_color = Color(0.04, 0.07, 0.12, 0.94)
+	list_style.border_color = Color(1, 0.85, 0.25)
+	list_style.set_border_width_all(3)
+	list_style.set_corner_radius_all(14)
+	list_style.set_content_margin_all(12)
+	shopping_list_panel.add_theme_stylebox_override("panel", list_style)
+	layer.add_child(shopping_list_panel)
+	var list_vbox := VBoxContainer.new()
+	shopping_list_panel.add_child(list_vbox)
+	var list_header := HBoxContainer.new()
+	list_vbox.add_child(list_header)
+	var list_title := Label.new()
+	list_title.text = "🛒 LISTA ZAKUPÓW — budowa auta"
+	list_title.add_theme_font_size_override("font_size", 20)
+	list_title.add_theme_color_override("font_color", Color(1, 0.9, 0.4))
+	list_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list_header.add_child(list_title)
+	shopping_list_close = Button.new()
+	shopping_list_close.text = "✕"
+	shopping_list_close.custom_minimum_size = Vector2(46, 40)
+	shopping_list_close.add_theme_font_size_override("font_size", 24)
+	shopping_list_close.tooltip_text = "Zamknij listę zakupów"
+	shopping_list_close.pressed.connect(close_shopping_list)
+	list_header.add_child(shopping_list_close)
+	var list_scroll := ScrollContainer.new()
+	list_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	list_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	list_vbox.add_child(list_scroll)
+	shopping_list_label = Label.new()
+	shopping_list_label.add_theme_font_size_override("font_size", 14)
+	shopping_list_label.add_theme_color_override("font_color", Color.WHITE)
+	shopping_list_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	shopping_list_label.custom_minimum_size = Vector2(424, 0)
+	shopping_list_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list_scroll.add_child(shopping_list_label)
+	shopping_list_panel.visible = false
 	hud_speed = hud_label(layer, Vector2.ZERO, 22, Color.WHITE)
 	hud_speed.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	hud_speed.offset_left = -205
@@ -1838,12 +2049,12 @@ func update_hud() -> void:
 		minimap.offset_top = -196.0 if hud_controls.visible else -166.0
 		minimap.offset_bottom = -44.0 if hud_controls.visible else -14.0
 	if shop_panel:
-		shop_panel.visible = (not in_car and (inside_shop(player_pos) or player_pos.distance_to(POS_SHOP) < 23.0 or shop_container_kind != "")) and not menu_open
+		shop_panel.visible = (not in_car and (inside_shop(player_pos) or player_pos.distance_to(POS_SHOP) < 23.0 or shop_container_kind != "")) and not menu_open and not shopping_list_open
 		if shop_panel.visible:
 			shop_panel_label.text = shop_panel_text()
 	if hud_crosshair:
 		hud_crosshair.visible = not in_car and not menu_open
-	hud_controls.text = "AUTO: I silnik • 1-4 biegi P R N D • W gaz • S hamulec (cofa tylko R) • A/D skręt • Spacja ręczny • F wysiądź • E akcja • L światła • G klakson • V widok • H pomoc" if in_car else "PIESZO: WASD • E akcja/koszyk • F produkt/wsiądź • U kasa • G wyrzuć • C auto • J praca • N telefon • V widok"
+	hud_controls.text = "AUTO: I silnik • 1-4 biegi P R N D • W gaz • S hamulec (cofa tylko R) • A/D skręt • Spacja ręczny • F wysiądź • E akcja • L światła • G klakson • V widok • H pomoc" if in_car else "PIESZO: WASD • celuj = kontrolki • E akcja/półka • F produkt/wsiądź/wyciągnij • U kasa • G wyrzuć • X zamknij listę • C auto • J praca"
 	refresh_touch_controls()
 	hud_speed.add_theme_color_override("font_color", Color(1, 0.35, 0.3) if kmh > 55 else Color.WHITE)
 	var lines: Array = ["📋 ZADANIA"]
@@ -1862,7 +2073,7 @@ func update_hud() -> void:
 	hud_tasks.text = "\n".join(lines)
 	var panel := hud_tasks.get_parent() as Control
 	if panel:
-		panel.visible = tasks_visible
+		panel.visible = tasks_visible and not shopping_list_open
 
 func add_money(amount: int) -> void:
 	money += amount
@@ -1910,6 +2121,8 @@ func handle_key(key: int) -> void:
 	if key == KEY_ESCAPE:
 		if menu_open:
 			close_menu()
+		elif shopping_list_open:
+			close_shopping_list()
 		elif Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		else:
@@ -1942,6 +2155,10 @@ func handle_key(key: int) -> void:
 		KEY_F:
 			if not in_car and str(aim_target.get("kind", "")) in ["shelf", "floor"]:
 				add_aimed_to_container()
+			elif not in_car and str(aim_target.get("kind", "")) == "garage_shelf":
+				take_from_garage_shelf()
+			elif not in_car and str(aim_target.get("kind", "")) == "trunk":
+				take_from_trunk()
 			else:
 				toggle_enter_car()
 		KEY_E:
@@ -1993,7 +2210,11 @@ func handle_key(key: int) -> void:
 		KEY_Q, KEY_Z:
 			show_message("⬅ Kierunkowskaz lewy" if in_car else "Kierunkowskazy działają tylko w aucie.")
 		KEY_X:
-			show_message("➡ Kierunkowskaz prawy" if in_car else "Kierunkowskazy działają tylko w aucie.")
+			if shopping_list_open and not in_car:
+				close_shopping_list()
+				show_message("Lista zakupów zamknięta ✕ Otworzysz ją w garażu/sklepie [E].")
+			else:
+				show_message("➡ Kierunkowskaz prawy" if in_car else "Kierunkowskazy działają tylko w aucie. Lista zakupów: garaż/sklep [E].")
 		KEY_B:
 			show_message("Pasy bezpieczeństwa zapięte ✓" if in_car else "Pasy zapniesz w aucie.")
 		KEY_Y:
@@ -2058,9 +2279,12 @@ func toggle_enter_car() -> void:
 	if not in_car and not carried_item.is_empty():
 		show_message("Nie wsiądziesz z niezapłaconą częścią! Zapłać przy kasie sklepu (E) albo odłóż ją przy kasie.")
 		return
+	if not in_car and not held_item.is_empty():
+		show_message("Masz w rękach: %s. Połóż to na półce w garażu [E] albo w bagażniku [E/F], potem wsiadaj [F]." % str(held_item.get("nazwa", "")))
+		return
 	if not in_car and shop_container_kind != "":
 		if not shop_paid_items.is_empty():
-			show_message("Najpierw włóż zakupy do bagażnika: celuj na bagażnik auta i naciśnij E.")
+			show_message("Najpierw odłóż zakupy: bagażnik auta [E] albo półka w garażu [E]. Potem oddaj koszyk/wózek i wsiadaj [F].")
 		elif not shop_container_items.is_empty():
 			show_message("Nie wsiądziesz z niezapłaconymi produktami w %s! Zapłać przy kasie [U]." % ("wózku" if shop_container_kind == "wozek" else "koszyku"))
 		else:
@@ -2071,12 +2295,12 @@ func toggle_enter_car() -> void:
 		if absf(speed) > 0.6:
 			show_message("Najpierw zatrzymaj auto, potem wysiądź (F).")
 			return
-		start_sequence("enter", 1.2, {"exit": true})
+		start_sequence("enter", 1.25, {"exit": true, "from_pos": camera.global_position if camera else car_pos + Vector3(0, 1.6, 0), "from_yaw": car_yaw + player_yaw, "from_pitch": pitch, "fpp": fpp})
 	else:
 		if player_pos.distance_to(car_pos) > 4.2:
 			show_message("Podejdź bliżej auta, żeby wsiąść (F).")
 			return
-		start_sequence("enter", 1.2, {"exit": false})
+		start_sequence("enter", 1.25, {"exit": false, "from_pos": player_pos + Vector3(0, 1.62, 0), "from_yaw": player_yaw, "from_pitch": pitch, "fpp": fpp})
 
 func start_sequence(kind: String, dur: float, data: Dictionary) -> void:
 	sequence = {"kind": kind, "t": 0.0, "dur": dur, "data": data}
@@ -2123,6 +2347,8 @@ func _process(delta: float) -> void:
 		hud_nav.visible = hud_nav.text != ""
 	if minimap:
 		minimap.queue_redraw()
+	if shopping_list_open:
+		refresh_shopping_list()
 	update_camera(delta)
 	update_hover()
 	save_timer += delta
@@ -2351,7 +2577,9 @@ func walk(delta: float) -> void:
 			arm.rotation.x = -1.05
 		elif arm and shop_container_kind == "koszyk" and arm_name == "RekaR":
 			arm.rotation.x = -0.85 + sin(walk_anim_t) * 0.12
-		elif arm and carried_item.is_empty():
+		elif arm and (not held_item.is_empty() or not carried_item.is_empty()):
+			arm.rotation.x = -1.15 # obie ręce trzymają rzecz przed sobą
+		elif arm:
 			arm.rotation.x = sin(walk_anim_t) * (0.65 if arm_name == "RekaL" else -0.65)
 	player.position = player_pos + Vector3(0, absf(sin(walk_anim_t)) * 0.05 if move.length() > 0.01 else 0.0, 0)
 	player.rotation.y = player_yaw + PI
@@ -2359,9 +2587,69 @@ func walk(delta: float) -> void:
 	if carried_node:
 		carried_node.global_position = player_pos + forward * 0.62 + Vector3(0, 1.02, 0)
 		carried_node.rotation.y = player_yaw
+	if held_node:
+		held_node.global_position = player_pos + forward * 0.62 + Vector3(0, 1.02 + absf(sin(walk_anim_t)) * 0.03, 0)
+		held_node.rotation.y = player_yaw
+
+func smooth01(x: float) -> float:
+	var t := clampf(x, 0.0, 1.0)
+	return t * t * (3.0 - 2.0 * t)
+
+func enter_camera_transform(k: float, data: Dictionary) -> Dictionary:
+	# Kamera = TWOJE OCZY przez całą animację wsiadania/wysiadania:
+	# podejście do drzwi -> schylenie i wsunięcie na fotel -> kierownica.
+	var seat: Vector3 = car.get("seat_pos", Vector3(-0.39, 1.25, 0.4))
+	var seat_head := car_pos + (seat + Vector3(0, 0.5, 0.28)).rotated(Vector3.UP, car_yaw)
+	var door_eye := car_pos + Vector3(-1.85, 1.62, seat.z + 0.28).rotated(Vector3.UP, car_yaw)
+	var from_pos: Vector3 = data.get("from_pos", player_pos + Vector3(0, 1.62, 0))
+	var from_yaw := float(data.get("from_yaw", player_yaw))
+	var from_pitch := float(data.get("from_pitch", pitch))
+	var pos: Vector3
+	var yaw: float
+	var cam_pitch: float
+	if bool(data.get("exit", false)):
+		var outside_eye := car_pos + Vector3(-2.4, 1.62, seat.z + 0.28).rotated(Vector3.UP, car_yaw)
+		if k < 0.55:
+			var t := smooth01(k / 0.55)
+			pos = from_pos.lerp(door_eye, t) + Vector3(0, -sin(t * PI) * 0.16, 0) # schylasz głowę w drzwiach
+			yaw = lerp_angle(from_yaw, car_yaw + 1.05, t) # patrzysz na zewnątrz, dokąd wysiadasz
+			cam_pitch = lerpf(from_pitch, -0.18, t)
+		else:
+			var t2 := smooth01((k - 0.55) / 0.45)
+			pos = door_eye.lerp(outside_eye, t2)
+			yaw = lerp_angle(car_yaw + 1.05, car_yaw, t2)
+			cam_pitch = lerpf(-0.18, -0.08, t2)
+	else:
+		if k < 0.3:
+			var t := smooth01(k / 0.3)
+			pos = from_pos.lerp(door_eye, t)
+			yaw = lerp_angle(from_yaw, car_yaw - 1.05, t) # patrzysz w głąb auta na fotel
+			cam_pitch = lerpf(from_pitch, -0.22, t)
+		else:
+			var t2 := smooth01((k - 0.3) / 0.7)
+			pos = door_eye.lerp(seat_head, t2) + Vector3(0, -sin(t2 * PI) * 0.18, 0) # schylenie pod dach
+			yaw = lerp_angle(car_yaw - 1.05, car_yaw, t2) # prostujesz się na kierownicę
+			cam_pitch = lerpf(-0.22, -0.08, t2)
+	return {"pos": pos, "yaw": yaw, "pitch": cam_pitch}
 
 func update_camera(_delta: float) -> void:
 	if shot_mode:
+		return
+	if str(sequence.get("kind", "")) == "enter":
+		var data: Dictionary = sequence.get("data", {})
+		var k := clampf(float(sequence.get("t", 0.0)) / maxf(0.01, float(sequence.get("dur", 1.25))), 0.0, 1.0)
+		if bool(data.get("fpp", fpp)):
+			# Pierwsza osoba: nie widzisz własnej postaci z boku — kamera
+			# wchodzi drzwiami razem z Tobą i siada za kierownicą.
+			player.visible = false
+			var tr := enter_camera_transform(k, data)
+			camera.global_position = tr["pos"]
+			camera.rotation = Vector3(float(tr["pitch"]), float(tr["yaw"]), sin(k * PI) * 0.045)
+		else:
+			player.visible = true
+			var back2 := Vector3(sin(player_yaw), 0, cos(player_yaw))
+			camera.global_position = player.position + back2 * 6.0 + Vector3(0, 3.0, 0)
+			camera.look_at(player.position + Vector3(0, 1.2, 0), Vector3.UP)
 		return
 	if in_car:
 		player.visible = false
@@ -2396,11 +2684,18 @@ func aim_score(target_pos: Vector3) -> float:
 		return -999.0
 	return dot * 3.0 - dist * 0.12
 
+func trunk_world_pos() -> Vector3:
+	return car_pos + Vector3(0, 0.95, 2.05).rotated(Vector3.UP, car_yaw)
+
 func update_hover() -> void:
+	# Na co najedziesz celownikiem, to pokazuje SWOJE kontrolki w panelu
+	# pod celownikiem — każdy wie, co nacisnąć.
 	hover_item = {}
 	aim_target = {}
 	var text := ""
-	if not in_car and not menu_open:
+	if str(sequence.get("kind", "")) == "enter":
+		aim_target = {}
+	elif not in_car and not menu_open:
 		var candidates: Array = []
 		candidates.append({"kind": "basket", "pos": shop_basket_stand_pos, "score": aim_score(shop_basket_stand_pos)})
 		candidates.append({"kind": "cart", "pos": shop_cart_stand_pos, "score": aim_score(shop_cart_stand_pos)})
@@ -2409,9 +2704,13 @@ func update_hover() -> void:
 			candidates.append({"kind": "shelf", "pos": entry["pos"], "entry": entry, "score": aim_score(entry["pos"])})
 		for entry in dropped_shop_items:
 			candidates.append({"kind": "floor", "pos": entry["pos"], "entry": entry, "score": aim_score(entry["pos"])})
-		if not shop_paid_items.is_empty():
-			var trunk_pos := car_pos + Vector3(0, 0.95, 2.05).rotated(Vector3.UP, car_yaw)
-			candidates.append({"kind": "trunk", "pos": trunk_pos, "score": aim_score(trunk_pos)})
+		# Bagażnik i półka w garażu zawsze celowalne (też puste — widać kontrolki).
+		candidates.append({"kind": "trunk", "pos": trunk_world_pos(), "score": aim_score(trunk_world_pos())})
+		candidates.append({"kind": "garage_shelf", "pos": garage_shelf_pos, "score": aim_score(garage_shelf_pos)})
+		candidates.append({"kind": "car", "pos": car_pos + Vector3(0, 1.0, 0), "score": aim_score(car_pos + Vector3(0, 1.0, 0)) - 0.35})
+		for entry in interactables:
+			var aim_pos: Vector3 = (entry["pos"] as Vector3) + Vector3(0, 1.25, 0)
+			candidates.append({"kind": "place", "pos": aim_pos, "entry": entry, "score": aim_score(aim_pos) - 0.15})
 		var best_score := -998.0
 		for cand in candidates:
 			if float(cand["score"]) > best_score:
@@ -2421,42 +2720,66 @@ func update_hover() -> void:
 			aim_target = {}
 		match str(aim_target.get("kind", "")):
 			"basket":
-				text = "Oddaj koszyk [E]" if shop_container_kind == "koszyk" else "Koszyk [E]
-mały — kilka produktów"
+				text = "Koszyk\n[E] oddaj koszyk" if shop_container_kind == "koszyk" else "Koszyk [E]\nweź koszyk (mały — kilka produktów)"
 			"cart":
-				text = "Oddaj wózek [E]" if shop_container_kind == "wozek" else "Wózek [E]
-duży — dużo produktów"
+				text = "Wózek\n[E] oddaj wózek" if shop_container_kind == "wozek" else "Wózek [E]\nweź wózek (duży — dużo produktów)"
 			"till":
 				if shop_container_items.is_empty():
-					text = "Kasa
-koszyk/wózek pusty — włóż produkty [F]"
+					text = "Kasa\n[U] wyłóż produkty — koszyk/wózek pusty, włóż produkty [F]"
 				else:
-					text = "Kasa — Wyłóż produkty [U]
-razem %d zł" % container_total()
+					text = "Kasa — Wyłóż produkty [U]\nrazem %d zł • [G] wyrzuć produkt w sklepie" % container_total()
 			"shelf":
 				hover_item = aim_target["entry"]
 				var it: Dictionary = hover_item["item"]
 				if shop_container_kind == "":
-					text = "%s
-%d zł • weź koszyk albo wózek przy drzwiach [E]" % [str(it.get("nazwa", "")), int(it.get("cena", 0))]
+					text = "%s\n%d zł • dział %s\n[E] weź najpierw koszyk/wózek przy drzwiach" % [str(it.get("nazwa", "")), int(it.get("cena", 0)), str(it.get("dzial", ""))]
 				else:
-					text = "%s [F]
-%d zł • dział %s • miejsce %d/%d" % [str(it.get("nazwa", "")), int(it.get("cena", 0)), str(it.get("dzial", "")), container_used(), container_capacity()]
+					text = "%s [F]\n%d zł • dział %s • miejsce %d/%d\n[F] włóż do %s • [G] wyrzuć • [U] kasa" % [str(it.get("nazwa", "")), int(it.get("cena", 0)), str(it.get("dzial", "")), container_used(), container_capacity(), "wózka" if shop_container_kind == "wozek" else "koszyka"]
 			"floor":
 				var entry: Dictionary = aim_target["entry"]
 				var it2: Dictionary = entry["item"]
-				text = "%s [%s]
-%s" % [str(it2.get("nazwa", "")), "E" if bool(entry.get("paid", false)) else "F",
-					"zbierz zapłacone zakupy" if bool(entry.get("paid", false)) else "włóż z powrotem do koszyka/wózka"]
+				if bool(entry.get("paid", false)):
+					text = "%s (zapłacone)\n[E] zbierz w ręce / do koszyka" % str(it2.get("nazwa", ""))
+				else:
+					text = "%s\n[F] włóż z powrotem do koszyka/wózka" % str(it2.get("nazwa", ""))
 			"trunk":
-				text = "Bagażnik [E]
-włóż zapłacone zakupy"
+				if not shop_paid_items.is_empty():
+					text = "Bagażnik [E]\n[E] włóż zapłacone zakupy (%d) • [T] otwórz/zamknij" % shop_paid_items.size()
+				elif not held_item.is_empty():
+					text = "Bagażnik [E/F]\n[E/F] włóż trzymane: %s • [T] otwórz/zamknij" % str(held_item.get("nazwa", ""))
+				elif not trunk_items.is_empty():
+					text = "Bagażnik [F]\n[F] wyciągnij w ręce: %s (%d w środku)\n[E] lista bagażnika • [T] otwórz/zamknij" % [str(trunk_items[trunk_items.size() - 1].get("nazwa", "")), trunk_items.size()]
+				else:
+					text = "Bagażnik (pusty)\n[E] włóż zakupy z koszyka/wózka • [F] wyciągnij w ręce • [T] otwórz/zamknij"
+			"garage_shelf":
+				if not shop_paid_items.is_empty():
+					text = "Półka w garażu [E]\n[E] połóż zakupy z %s (%d) • [F] weź z półki w ręce" % [container_name(), shop_paid_items.size()]
+				elif not held_item.is_empty():
+					text = "Półka w garażu [E/F]\n[E/F] połóż trzymane: %s" % str(held_item.get("nazwa", ""))
+				elif not garage_shelf_items.is_empty():
+					text = "Półka w garażu [F]\n[F] weź w ręce: %s (%d na półce)\n[E] lista półki" % [str(garage_shelf_items[garage_shelf_items.size() - 1].get("nazwa", "")), garage_shelf_items.size()]
+				else:
+					text = "Półka w garażu (pusta)\n[E] połóż zakupy z koszyka/wózka • [F] weź w ręce"
+			"car":
+				if not held_item.is_empty():
+					text = "Auto\nNiesiesz: %s — odłóż na półce/bagażniku [E/F]\n[F] wsiądź (wolne ręce) • [K] maska • [T] bagażnik" % str(held_item.get("nazwa", ""))
+				else:
+					text = "Auto\n[F] wsiądź • [K] maska • [T] bagażnik\nceluj na tył auta: zakupy [E/F]"
+			"place":
+				text = str((aim_target["entry"] as Dictionary).get("label", ""))
 		if text == "":
 			var near := nearest_interactable()
 			if not near.is_empty():
 				text = str(near.get("label", ""))
-	elif in_car and stuck:
-		text = "Zakopany! E — odkop łopatą (%d/4), H — pomoc drogowa" % dig_count
+			elif not held_item.is_empty():
+				text = "Niesiesz: %s\n[E] użyj w garażu / odłóż na półce lub w bagażniku" % str(held_item.get("nazwa", ""))
+	elif in_car and not menu_open:
+		if stuck:
+			text = "Zakopany! [E] odkop łopatą (%d/4) • [H] pomoc drogowa" % dig_count
+		elif fpp and absf(player_yaw) > 0.95:
+			text = "Drzwi kierowcy\n[F] wysiądź • [V] widok • mysz — rozglądanie"
+		elif fpp and pitch < -0.5:
+			text = "Kontrolki auta\n[I] silnik • [1-4] biegi P R N D • [W] gaz • [S] hamulec\n[A/D] skręt • [L] światła • [G] klakson • [F] wysiądź"
 	hud_tooltip.text = text
 	hud_tooltip.visible = text != ""
 
@@ -2569,19 +2892,48 @@ func interact() -> void:
 			"trunk":
 				deposit_paid_to_trunk()
 				return
+			"garage_shelf":
+				deposit_to_garage_shelf()
+				return
+			"car":
+				if not held_item.is_empty():
+					use_held_item()
+				else:
+					show_message("Auto: [F] wsiądź • [K] maska • [T] bagażnik. Celuj na tył auta, żeby wkładać/wyciągać zakupy [E/F].")
+				return
+			"place":
+				var place: Dictionary = aim_target["entry"]
+				match str(place.get("action", "")):
+					"garage":
+						if not held_item.is_empty() and player_pos.distance_to(POS_GARAGE) <= 8.0:
+							use_held_item()
+						else:
+							garage_menu()
+					"shop_menu": shop_menu()
+					"till": till_menu()
+					"bank": bank_menu()
+					"carwash": carwash_menu()
+					"fuel": start_fuel(false)
+					"charge": start_fuel(true)
+					"neighbor": neighbor_knock(int(place.get("data", 0)))
+				return
 			"floor":
 				var entry: Dictionary = aim_target["entry"]
 				if bool(entry.get("paid", false)):
+					var collected := false
 					if shop_container_kind != "" and container_used() + shop_item_size(entry["item"]) <= container_capacity():
 						shop_paid_items.append((entry["item"] as Dictionary).duplicate())
 						rebuild_container_contents()
-						show_message("Zakupy z powrotem w %s. Włóż je do bagażnika [E] albo zabierz pieszo." % ("wózku" if shop_container_kind == "wozek" else "koszyku"))
-					else:
-						show_message("Zabrałeś zapłacone zakupy pieszo: %s ✓" % str(entry["item"].get("nazwa", "")))
-					if is_instance_valid(entry.get("node")):
-						(entry["node"] as Node3D).queue_free()
-					dropped_shop_items.erase(entry)
-					aim_target = {}
+						show_message("Zakupy z powrotem w %s. Połóż je na półce w garażu [E] albo włóż do bagażnika [E]." % ("wózku" if shop_container_kind == "wozek" else "koszyku"))
+						collected = true
+					elif take_into_hands(entry["item"], "z podłogi"):
+						collected = true
+					if collected:
+						if is_instance_valid(entry.get("node")):
+							(entry["node"] as Node3D).queue_free()
+						dropped_shop_items.erase(entry)
+						aim_target = {}
+						refresh_shopping_list()
 				else:
 					show_message("Celujesz na produkt na podłodze. Naciśnij F, żeby włożyć go do koszyka/wózka.")
 				return
@@ -2600,9 +2952,14 @@ func interact() -> void:
 		else:
 			show_message("Tu nic nie ma. Jedź do sklepu, garażu, banku, myjni, stacji albo sąsiada (cel w HUD).")
 		return
+	if not held_item.is_empty() and player_pos.distance_to(POS_GARAGE) <= 8.0:
+		use_held_item()
+		return
 	var near := nearest_interactable()
 	if near.is_empty():
-		if not carried_item.is_empty():
+		if not held_item.is_empty():
+			use_held_item()
+		elif not carried_item.is_empty():
 			show_message("Niesiesz niezapłaconą część: %s. Idź do KASY sklepu i zapłać (E)." % str(carried_item.get("nazwa", "")))
 		else:
 			show_message("Tu nic nie ma. Podejdź do sklepu, banku, myjni, stacji, garażu albo drzwi sąsiada.")
@@ -2779,7 +3136,7 @@ func return_container() -> void:
 		show_message("W %s są niezapłacone produkty. Zapłać przy kasie [U] albo wyrzuć je [G]." % container_name())
 		return
 	if not shop_paid_items.is_empty():
-		show_message("W %s są zapłacone zakupy. Włóż je do bagażnika [E przy aucie] albo zabierz pieszo." % container_name())
+		show_message("W %s są zapłacone zakupy. Połóż je na półce w garażu [E] albo włóż do bagażnika [E przy aucie]." % container_name())
 		return
 	var kind := shop_container_kind
 	shop_container_kind = ""
@@ -2932,26 +3289,171 @@ func pay_checkout(items: Array, total: int, how: String) -> bool:
 			grant_item(it)
 	if not paint_item.is_empty():
 		grant_item(paint_item)
-	show_message("Zapłacono %s: %d zł ✓ Zakupy są w %s. Włóż je do bagażnika [E przy aucie] albo zabierz pieszo.%s" % [
+	show_message("Zapłacono %s: %d zł ✓ Zakupy są w %s. Nie musisz do bagażnika: połóż je na półce w garażu [E] albo włóż do bagażnika [E przy aucie].%s" % [
 		how, total, "wózku" if shop_container_kind == "wozek" else "koszyku",
 		" Wózek oddaj do sklepu w 5 minut!" if shop_container_kind == "wozek" else ""])
 	update_hud()
 	return true
 
+func remove_stored_item(id: String) -> void:
+	# Usuwa fizyczną kopię rzeczy z rąk / półki / bagażnika / koszyka.
+	if str(held_item.get("id", "")) == id:
+		clear_held()
+	for stored_list in [garage_shelf_items, trunk_items, shop_paid_items]:
+		for i in range(stored_list.size()):
+			if str(stored_list[i].get("id", "")) == id:
+				stored_list.remove_at(i)
+				break
+	refresh_garage_shelf()
+	rebuild_container_contents()
+
 func deposit_paid_to_trunk() -> void:
+	if not held_item.is_empty() and shop_paid_items.is_empty():
+		trunk_items.append(held_item.duplicate())
+		var held_name := str(held_item.get("nazwa", ""))
+		clear_held()
+		animate_part("trunk")
+		play_sound("door")
+		show_message("Włożyłeś do bagażnika: %s 🚗 Wyciągniesz celownikiem na bagażnik [F]." % held_name)
+		refresh_shopping_list()
+		update_hud()
+		return
 	if shop_paid_items.is_empty():
-		show_message("Nie masz zapłaconych zakupów do bagażnika.")
+		if trunk_items.is_empty():
+			show_message("Bagażnik jest pusty. Zakupy z koszyka/wózka włóż tu [E], a z półki w garażu weź w ręce [F].")
+		else:
+			trunk_menu()
 		return
 	if player_pos.distance_to(car_pos) > 5.0:
 		show_message("Podejdź z zakupami do bagażnika auta i celuj na niego [E].")
 		return
 	var count := shop_paid_items.size()
+	trunk_items.append_array(shop_paid_items)
 	shop_paid_items = []
 	rebuild_container_contents()
 	animate_part("trunk")
 	play_sound("door")
-	show_message("Zakupy (%d) włożone do bagażnika 🚗 Oddaj %s przy drzwiach sklepu [E], potem wsiadaj [F]." % [count, container_name()])
+	show_message("Zakupy (%d) włożone do bagażnika 🚗 Oddaj %s przy drzwiach sklepu [E], potem wsiadaj [F]. W garażu wyciągniesz je z bagażnika [F]." % [count, container_name()])
+	refresh_shopping_list()
 	update_hud()
+
+func take_from_trunk() -> void:
+	# Łatwe wyciąganie: celujesz na bagażnik i [F] — rzecz ląduje w rękach.
+	if not held_item.is_empty():
+		deposit_paid_to_trunk()
+		return
+	if trunk_items.is_empty():
+		show_message("Bagażnik jest pusty — nie ma czego wyciągnąć. Zakupy włóż tu z koszyka/wózka [E].")
+		return
+	if not hands_free():
+		take_into_hands(trunk_items[0], "z bagażnika") # pokaże komunikat o zajętych rękach
+		return
+	var it: Dictionary = trunk_items.pop_back()
+	animate_part("trunk")
+	if take_into_hands(it, "z bagażnika"):
+		refresh_shopping_list()
+	else:
+		trunk_items.append(it)
+
+func trunk_menu() -> void:
+	open_menu("🚗 Bagażnik — wyciągnij zakupy")
+	if trunk_items.is_empty():
+		menu_text("Bagażnik jest pusty.")
+	for i in range(trunk_items.size()):
+		var idx := i
+		var it: Dictionary = trunk_items[i]
+		menu_button("🙌 Wyciągnij w ręce: %s" % str(it.get("nazwa", "")), func() -> void:
+			if idx < trunk_items.size():
+				var chosen: Dictionary = trunk_items[idx]
+				if take_into_hands(chosen, "z bagażnika"):
+					trunk_items.remove_at(idx)
+					refresh_shopping_list()
+					close_menu())
+	menu_button("✕ Zamknij", close_menu)
+
+func deposit_to_garage_shelf() -> void:
+	# Zakupów NIE trzeba dawać do bagażnika: z koszykiem/wózkiem idziesz
+	# do garażu i odkładasz wszystko na półkę, która stoi tam od startu.
+	if not shop_paid_items.is_empty():
+		var count := shop_paid_items.size()
+		garage_shelf_items.append_array(shop_paid_items)
+		shop_paid_items = []
+		rebuild_container_contents()
+		refresh_garage_shelf()
+		play_sound("success")
+		show_message("Położyłeś zakupy (%d) na półce w garażu 📦 Weźmiesz je w ręce celownikiem na półkę [F] albo [E] listą." % count)
+		refresh_shopping_list()
+		update_hud()
+		return
+	if not held_item.is_empty():
+		garage_shelf_items.append(held_item.duplicate())
+		var held_name := str(held_item.get("nazwa", ""))
+		clear_held()
+		refresh_garage_shelf()
+		play_sound("click")
+		show_message("Położyłeś na półce w garażu: %s 📦" % held_name)
+		refresh_shopping_list()
+		update_hud()
+		return
+	if garage_shelf_items.is_empty():
+		show_message("Półka w garażu jest pusta. Przynieś zakupy w koszyku/wózku i połóż je tu [E], albo wyciągnij z bagażnika [F] i odłóż [E].")
+	else:
+		garage_shelf_menu()
+
+func take_from_garage_shelf() -> void:
+	if not held_item.is_empty():
+		deposit_to_garage_shelf()
+		return
+	if garage_shelf_items.is_empty():
+		show_message("Półka w garażu jest pusta — nie ma czego wziąć. Zakupy połóż tu z koszyka/wózka [E].")
+		return
+	if not hands_free():
+		take_into_hands(garage_shelf_items[0], "z półki") # komunikat o zajętych rękach
+		return
+	var it: Dictionary = garage_shelf_items.pop_back()
+	if take_into_hands(it, "z półki w garażu"):
+		refresh_garage_shelf()
+		refresh_shopping_list()
+	else:
+		garage_shelf_items.append(it)
+
+func garage_shelf_menu() -> void:
+	open_menu("📦 Półka w garażu — weź w ręce")
+	if garage_shelf_items.is_empty():
+		menu_text("Półka jest pusta. Zakupy z koszyka/wózka połóż tu celownikiem na półkę [E].")
+	for i in range(garage_shelf_items.size()):
+		var idx := i
+		var it: Dictionary = garage_shelf_items[i]
+		menu_button("🙌 Weź w ręce: %s" % str(it.get("nazwa", "")), func() -> void:
+			if idx < garage_shelf_items.size():
+				var chosen: Dictionary = garage_shelf_items[idx]
+				if take_into_hands(chosen, "z półki w garażu"):
+					garage_shelf_items.remove_at(idx)
+					refresh_garage_shelf()
+					refresh_shopping_list()
+					close_menu())
+	menu_button("✕ Zamknij", close_menu)
+
+func use_held_item() -> bool:
+	# Z rzeczą w rękach robisz rzeczy w garażu: część budowy montuje etap,
+	# reszta przypomina, gdzie ją odłożyć / że jest już zamontowana.
+	if held_item.is_empty():
+		return false
+	var id := str(held_item.get("id", ""))
+	for part in Logic.build_parts():
+		if str(part["id"]) == id:
+			if player_pos.distance_to(POS_GARAGE) > 8.0:
+				show_message("Niesiesz część budowy: %s. Zanieś ją do garażu i naciśnij [E], żeby zamontować etap, albo połóż na półce [E]." % str(held_item.get("nazwa", "")))
+				return true
+			var stage := maxi(0, build_stage)
+			if stage < build_slots().size() and id not in build_slots()[stage]:
+				open_shopping_list()
+				show_message("To nie ten etap: niesiesz %s, a teraz etap %d/12. Lista zakupów pokazuje ▶ następną część. Tę połóż na półce [E]." % [str(held_item.get("nazwa", "")), stage + 1])
+				return true
+			build_step()
+			return true
+	show_message("Niesiesz: %s. Połóż na półce w garażu [E przy półce] albo w bagażniku [E/F przy aucie]. Montaż przeróbek: garaż [E] → montaż." % str(held_item.get("nazwa", "")))
+	return true
 
 func expire_cart() -> void:
 	if shop_container_kind != "wozek":
@@ -3035,6 +3537,9 @@ func shop_panel_text() -> String:
 	lines.append("U — przy kasie wyłóż produkty")
 	lines.append("G — wyrzuć produkt w sklepie")
 	lines.append("E przy bagażniku — włóż zakupy")
+	lines.append("F przy bagażniku — wyciągnij w ręce")
+	lines.append("E przy półce w garażu — połóż zakupy")
+	lines.append("F przy półce w garażu — weź w ręce")
 	if shop_container_kind != "":
 		lines.append("")
 		lines.append("%s: miejsce %d/%d" % ["🛒 Wózek" if shop_container_kind == "wozek" else "🧺 Koszyk", container_used(), container_capacity()])
@@ -3248,6 +3753,9 @@ func shop_menu() -> void:
 	menu_button("🚗 Auta do kupienia", func() -> void: shop_list_menu("auta"))
 	menu_button("🛠️ Przeróbki 100+ (katalog)", func() -> void: conversions_menu(""))
 	menu_button("🏗️ Budowa auta od zera (części)", func() -> void: build_parts_menu())
+	menu_button("📌 Lista zakupów budowy (nie znika, ✕ zamyka)", func() -> void:
+		close_menu()
+		open_shopping_list())
 	menu_button("🎨 Lakierowanie 1800 zł", paint_menu)
 	if debt > 0:
 		menu_button("💸 Spłać dług %d zł" % debt, func() -> void:
@@ -3333,9 +3841,102 @@ func buy_conversion(conv: Dictionary) -> bool:
 	close_menu()
 	return true
 
+func build_slots() -> Array:
+	# 12 etapów: jedna karoseria (wybór), jeden silnik (wybór), potem reszta.
+	return [
+		["karoseria_hatchback", "karoseria_sedan", "karoseria_pickup", "karoseria_sportowa"],
+		["silnik_benzyna_slaby", "silnik_benzyna_mocny", "silnik_elektryczny"],
+		["skrzynia_automat"], ["kola_zestaw"], ["hamulce_zestaw"], ["zawieszenie_zestaw"],
+		["wnetrze_zestaw"], ["swiatla_zestaw"], ["szyby_zestaw"], ["wydech_zestaw"],
+		["akumulator"], ["chlodnica"],
+	]
+
+func item_where_text(it: Dictionary) -> String:
+	var id := str(it.get("id", ""))
+	if str(held_item.get("id", "")) == id and id != "":
+		return "🙌 w rękach"
+	for stored in garage_shelf_items:
+		if str(stored.get("id", "")) == id:
+			return "📦 na półce w garażu"
+	for stored in trunk_items:
+		if str(stored.get("id", "")) == id:
+			return "🚗 w bagażniku"
+	for stored in shop_paid_items:
+		if str(stored.get("id", "")) == id:
+			return "✓ zapłacone w %s" % ("wózku" if shop_container_kind == "wozek" else "koszyku")
+	for stored in shop_container_items:
+		if str(stored.get("id", "")) == id:
+			return "🛒 w %s (zapłać [U])" % ("wózku" if shop_container_kind == "wozek" else "koszyku")
+	if already_owned(it):
+		return "✓ masz"
+	return ""
+
+func shopping_list_text() -> String:
+	var by_id: Dictionary = {}
+	for part in Logic.build_parts():
+		by_id[str(part["id"])] = part
+	var lines: Array = []
+	lines.append("Kup na półkach sklepu: produkt [F], kasa [U]. Lista nie znika — ✕ / X zamyka.")
+	if not has_table or tools_owned.size() < 10:
+		var zestaw := {"id": "zestaw_startowy", "nazwa": "⭐ ZESTAW STARTOWY: stół + 10 narzędzi", "cena": 650, "dzial": "NARZĘDZIA"}
+		var where := item_where_text(zestaw)
+		lines.append("▶ NAJPIERW: %s — 650 zł • dział NARZĘDZIA%s" % [str(zestaw["nazwa"]), (" • " + where) if where != "" else ""])
+	var slots := build_slots()
+	var remaining_min := 0
+	for stage in range(slots.size()):
+		var done := build_stage > stage
+		var is_next := not done and (build_stage == stage or (build_stage < 0 and stage == 0))
+		var option_texts: Array = []
+		var cheapest := -1
+		var have_option := false
+		for pid in slots[stage]:
+			var part: Dictionary = by_id[str(pid)]
+			var where := item_where_text(part)
+			if where != "":
+				have_option = true
+			elif cheapest < 0 or int(part["cena"]) < cheapest:
+				cheapest = int(part["cena"])
+			option_texts.append("%s %d zł [%s]%s" % [shop_tag_name(part), int(part["cena"]), str(part["dzial"]), (" " + where) if where != "" else ""])
+		if not done and not have_option and cheapest > 0:
+			remaining_min += cheapest
+		var mark := "✓" if done else ("▶" if is_next else "•")
+		var joiner := " / " if option_texts.size() > 1 else ""
+		lines.append("%s %d/12 %s" % [mark, stage + 1, joiner.join(option_texts)])
+	var missing_tools: Array = []
+	for tool_id in ["spawarka", "kable"]:
+		if not tools_owned.has(tool_id):
+			missing_tools.append("%s %d zł [NARZĘDZIA]" % [str(Logic.TOOLS[tool_id]["nazwa"]), int(Logic.TOOLS[tool_id]["cena"])])
+	if not missing_tools.is_empty():
+		lines.append("🧰 Narzędzia do budowy (dokup w sklepie): " + ", ".join(missing_tools))
+	if build_stage >= slots.size():
+		lines.append("🎉 Auto zbudowane! W garażu [C] zmień auto.")
+	else:
+		lines.append("💰 Najtaniej do dokupienia: ok. %d zł • masz: %d zł" % [remaining_min, money])
+	return "\n".join(lines)
+
+func open_shopping_list() -> void:
+	shopping_list_open = true
+	refresh_shopping_list()
+	if shopping_list_panel:
+		shopping_list_panel.visible = true
+	update_hud()
+
+func close_shopping_list() -> void:
+	shopping_list_open = false
+	if shopping_list_panel:
+		shopping_list_panel.visible = false
+	update_hud()
+
+func refresh_shopping_list() -> void:
+	if shopping_list_label:
+		shopping_list_label.text = shopping_list_text()
+
 func build_parts_menu() -> void:
 	open_menu("🏗️ Budowa auta od zera — części")
-	menu_text("Wybierz JEDNĄ karoserię i JEDEN silnik, do tego resztę części (razem 12 etapów). Potem w garażu składaj auto etapami (E). Etap: %s" % ("nie zaczęto" if build_stage < 0 else "%d/12" % mini(build_stage + 1, 12)))
+	menu_text("Wybierz JEDNĄ karoserię i JEDEN silnik, do tego resztę części (razem 12 etapów). WSZYSTKIE te części stoją też na półkach sklepu w swoich działach — celuj [F], kasa [U]. Etap: %s" % ("nie zaczęto" if build_stage < 0 else "%d/12" % mini(build_stage + 1, 12)))
+	menu_button("📌 Pokaż listę zakupów (zostaje na ekranie, ✕ zamyka)", func() -> void:
+		close_menu()
+		open_shopping_list())
 	for part in Logic.build_parts():
 		var item: Dictionary = part
 		var owned := parts_owned.has(str(item["id"]))
@@ -3401,6 +4002,9 @@ func garage_menu() -> void:
 	menu_text("Auto: %s • narzędzia: %d • przeróbka: %s" % [str(Logic.CARS[car_id]["nazwa"]), tools_owned.size(), conversion_name if conversion_name != "" else "brak"])
 	menu_button("🛠️ Montuj kupioną przeróbkę / część", mount_menu)
 	menu_button("🏗️ Buduj auto od zera (etap %s)" % ("—" if build_stage < 0 else "%d/12" % mini(build_stage + 1, 12)), build_step)
+	menu_button("📌 Lista zakupów budowy (nie znika, ✕ zamyka)", func() -> void:
+		close_menu()
+		open_shopping_list())
 	menu_button("🚗 Zmień auto (C)", func() -> void: change_car(); close_menu())
 	menu_button("📋 Zadania: pług / neony / opony terenowe", tasks_menu)
 	menu_button("Zamknij", close_menu)
@@ -3518,16 +4122,10 @@ func mount_stage(part_id: String, stage: int) -> void:
 func build_step() -> void:
 	close_menu()
 	if not table_placed:
-		show_message("Budowa zablokowana: najpierw kup i postaw stół warsztatowy w garażu.")
+		open_shopping_list()
+		show_message("Budowa zablokowana: najpierw kup ⭐ ZESTAW STARTOWY na półce NARZĘDZIA w sklepie i postaw stół w garażu. Lista zakupów zostaje na ekranie (✕ zamyka).")
 		return
-	# 12 etapów: jedna karoseria (wybór), jeden silnik (wybór), potem reszta.
-	var slots: Array = [
-		["karoseria_hatchback", "karoseria_sedan", "karoseria_pickup", "karoseria_sportowa"],
-		["silnik_benzyna_slaby", "silnik_benzyna_mocny", "silnik_elektryczny"],
-		["skrzynia_automat"], ["kola_zestaw"], ["hamulce_zestaw"], ["zawieszenie_zestaw"],
-		["wnetrze_zestaw"], ["swiatla_zestaw"], ["szyby_zestaw"], ["wydech_zestaw"],
-		["akumulator"], ["chlodnica"],
-	]
+	var slots := build_slots()
 	if build_stage < 0:
 		build_stage = 0
 	if build_stage >= slots.size():
@@ -3546,13 +4144,17 @@ func build_step() -> void:
 		for pid in slots[build_stage]:
 			var opt: Dictionary = by_id[str(pid)]
 			options.append("%s (%d zł)" % [str(opt["nazwa"]), int(opt["cena"])])
-		show_message("Etap %d/12: kup w sklepie (Budowa od zera) jedną część: %s." % [build_stage + 1, " albo ".join(options)])
+		open_shopping_list()
+		show_message("Etap %d/12: kup na półce w sklepie jedną część: %s. Lista zakupów zostaje na ekranie (✕ zamyka)." % [build_stage + 1, " albo ".join(options)])
 		return
 	var tool := str(chosen.get("narzedzie", "klucze"))
 	if not tools_owned.has(tool) and Logic.TOOLS.has(tool):
-		show_message("Do tego etapu trzeba narzędzia: %s (kup w sklepie)." % str(Logic.TOOLS[tool]["nazwa"]))
+		open_shopping_list()
+		show_message("Do tego etapu trzeba narzędzia: %s — kup je na półce NARZĘDZIA w sklepie. Lista zakupów zostaje na ekranie (✕ zamyka)." % str(Logic.TOOLS[tool]["nazwa"]))
 		return
 	parts_owned.erase(str(chosen["id"]))
+	remove_stored_item(str(chosen["id"])) # część znika z rąk/półki/bagażnika — jest w aucie
+	refresh_shopping_list()
 	build_stage += 1
 	start_sequence("build", 1.4, {})
 	refresh_build_car()
@@ -4006,6 +4608,11 @@ func make_action_prop(kind: String) -> void:
 	# Ręka trzymająca przedmiot — nic nie lewituje samo.
 	Factory.sphere(action_prop, Vector3(0, -0.05, 0.08), 0.075, skin, "Reka")
 	match kind:
+		"enter":
+			# Dwie ręce pierwszej osoby: chwytają drzwi / kierownicę.
+			for sx in [-1.0, 1.0]:
+				Factory.sphere(action_prop, Vector3(sx * 0.24, -0.08, -0.05), 0.07, skin, "RekaPierwszejOsoby")
+				cyl(action_prop, Vector3(sx * 0.3, -0.22, 0.18), 0.045, 0.42, mat(Color(0.95, 0.75, 0.1), 0, 0.85), "PrzedramiePierwszejOsoby", Vector3(1.05, 0, sx * 0.35), 14)
 		"fuel":
 			box(action_prop, Vector3(0, 0.05, 0), Vector3(0.09, 0.3, 0.16), dark, "PistoletWTrece", Vector3(0.5, 0, 0))
 			cyl(action_prop, Vector3(0, 0.16, -0.16), 0.025, 0.3, metal, "DyszaPistoletu", Vector3(PI / 2.0, 0, 0))
@@ -4084,14 +4691,28 @@ func animate_sequence_visual(kind: String, t: float, dur: float, data: Dictionar
 			if arm_l:
 				arm_l.rotation.x = -0.75 + cos(t * 5.5) * 0.25
 	elif kind == "enter":
-		# Postać widoczna: podchodzi do drzwi i siada / wysiada.
-		player.visible = true
-		var door_world := car_pos + Vector3(-1.5, 0, 0).rotated(Vector3.UP, car_yaw)
-		var seat_world := car_pos + Vector3(-0.39, 0, 0.45).rotated(Vector3.UP, car_yaw)
+		var seat: Vector3 = car.get("seat_pos", Vector3(-0.39, 1.25, 0.4))
+		var door_world := car_pos + Vector3(-1.85, 0, seat.z + 0.28).rotated(Vector3.UP, car_yaw)
+		var seat_world := car_pos + Vector3(seat.x, 0, seat.z + 0.28).rotated(Vector3.UP, car_yaw)
 		var from := seat_world if data.get("exit", false) else door_world
 		var to := door_world if data.get("exit", false) else seat_world
-		player.position = from.lerp(to, k) + Vector3(0, sin(k * PI) * 0.12, 0)
+		player.position = from.lerp(to, k) + Vector3(0, sin(k * PI) * 0.1, 0)
 		player.rotation.y = car_yaw + PI
+		if bool(data.get("fpp", fpp)):
+			# Ty wchodzisz z pierwszej osoby: własna postać NIEWIDOCZNA,
+			# widać tylko Twoje ręce przed kamerą (drzwi -> kierownica).
+			player.visible = false
+			if action_prop_kind != "enter":
+				make_action_prop("enter")
+			var tr := enter_camera_transform(k, data)
+			var cam_yaw := float(tr["yaw"])
+			var fwd := Vector3(-sin(cam_yaw), 0, -cos(cam_yaw))
+			action_prop.global_position = (tr["pos"] as Vector3) + fwd * 0.85 + Vector3(0, -0.34 + sin(k * PI) * 0.08, 0)
+			action_prop.scale = Vector3.ONE * 0.45
+			action_prop.rotation = Vector3(-0.25, cam_yaw, sin(k * PI) * 0.12)
+		else:
+			player.visible = true
+			clear_action_prop()
 	elif kind == "knock" and data.has("idx"):
 		var house: Dictionary = houses[int(data["idx"])]
 		var npc: Node3D = house["npc"]
@@ -4161,17 +4782,20 @@ func update_sequence(delta: float) -> void:
 			if data.get("exit", false):
 				in_car = false
 				speed = 0.0
-				player_pos = car_pos + Vector3(-2.4, 0, 0).rotated(Vector3.UP, car_yaw)
+				var seat_end: Vector3 = car.get("seat_pos", Vector3(-0.39, 1.25, 0.4))
+				player_pos = car_pos + Vector3(-2.4, 0, seat_end.z + 0.28).rotated(Vector3.UP, car_yaw)
 				for offset in [Vector3(2.4, 0, 0), Vector3(0, 0, -3.2), Vector3(0, 0, 3.2)]:
 					if collides(player_pos, 0.42):
 						player_pos = car_pos + offset.rotated(Vector3.UP, car_yaw)
 				player_yaw = car_yaw
+				pitch = -0.08
 				player.visible = not fpp
 				show_message("Wysiadłeś. Teraz masz strzałki chodzenia, E akcja i F wsiądź. Kontrolki auta zniknęły.")
 			else:
 				in_car = true
 				player.visible = false
 				player_yaw = 0
+				pitch = -0.08
 				show_message("Siedzisz za kierownicą. I silnik, przycisk D, potem przytrzymaj GAZ.")
 			touch_held.clear()
 			refresh_touch_controls()
@@ -4356,6 +4980,8 @@ func save_game() -> void:
 		"carried_item": carried_item,
 		"shop_container_kind": shop_container_kind, "shop_container_items": shop_container_items,
 		"shop_paid_items": shop_paid_items, "cart_return_timer": cart_return_timer,
+		"garage_shelf_items": garage_shelf_items, "trunk_items": trunk_items,
+		"held_item": held_item, "shopping_list_open": shopping_list_open,
 	}
 	# Zapis przez plik tymczasowy — przerwany zapis nie psuje poprzedniego.
 	var tmp := FileAccess.open("user://caredit_save.tmp", FileAccess.WRITE)
@@ -4453,6 +5079,20 @@ func load_game() -> void:
 	cart_return_timer = clampf(float(d.get("cart_return_timer", 300.0)), 1.0, 300.0)
 	if shop_container_kind != "":
 		call_deferred("restore_container")
+	garage_shelf_items = []
+	for stored in d.get("garage_shelf_items", []) if typeof(d.get("garage_shelf_items", [])) == TYPE_ARRAY else []:
+		if typeof(stored) == TYPE_DICTIONARY and str(stored.get("id", "")) != "":
+			garage_shelf_items.append(stored)
+	trunk_items = []
+	for stored in d.get("trunk_items", []) if typeof(d.get("trunk_items", [])) == TYPE_ARRAY else []:
+		if typeof(stored) == TYPE_DICTIONARY and str(stored.get("id", "")) != "":
+			trunk_items.append(stored)
+	held_item = d.get("held_item", {}) if typeof(d.get("held_item", {})) == TYPE_DICTIONARY else {}
+	if not held_item.is_empty():
+		call_deferred("refresh_held_visual")
+	shopping_list_open = bool(d.get("shopping_list_open", false))
+	if shopping_list_open:
+		call_deferred("open_shopping_list")
 
 func restore_carried() -> void:
 	if carried_item.is_empty() or player == null:
@@ -4510,6 +5150,23 @@ func run_self_test() -> void:
 			distinct_ok = false
 	chk.call(tag_ok, "cenowki-nazwa-cena")
 	chk.call(distinct_ok, "produkty-rozpoznawalne-nie-pudelka")
+	var shelf_ids: Array = []
+	var dept_counts: Dictionary = {}
+	for entry in shop_shelf_items:
+		var shelf_it: Dictionary = entry["item"]
+		shelf_ids.append(str(shelf_it.get("id", "")))
+		dept_counts[str(shelf_it.get("dzial", ""))] = int(dept_counts.get(str(shelf_it.get("dzial", "")), 0)) + 1
+	chk.call(shelf_ids.has("zestaw_startowy"), "zestaw-startowy-na-polce")
+	var all_build_on_shelf := true
+	for part in Logic.build_parts():
+		if not shelf_ids.has(str(part["id"])):
+			all_build_on_shelf = false
+	chk.call(all_build_on_shelf, "wszystkie-czesci-budowy-na-polkach")
+	var dept_fits := true
+	for dept in dept_counts.keys():
+		if int(dept_counts[dept]) > 18:
+			dept_fits = false
+	chk.call(dept_fits, "dzialy-mieszcza-sie-na-regalach")
 	chk.call(inside_shop(POS_SHOP + Vector3(17.0, 0, 11.0)) and not inside_shop(POS_SHOP + Vector3(19.0, 0, 0)), "sklep-wiekszy")
 	session_time = 10.0
 	update_hud()
@@ -5029,6 +5686,131 @@ func run_self_test() -> void:
 	dropped_shop_items.clear()
 	sequence = {}
 	close_menu()
+	# --- Lista zakupów: trwała, z iksem, dokładne ceny i działy ---
+	has_table = false
+	tools_owned.clear()
+	build_stage = 0
+	parts_owned.clear()
+	open_shopping_list()
+	chk.call(shopping_list_open and shopping_list_panel.visible and shopping_list_close.text == "✕", "lista-zakupow-iks")
+	chk.call(shopping_list_label.text.contains("ZESTAW STARTOWY") and shopping_list_label.text.contains("650 zł") and shopping_list_label.text.contains("NARZĘDZIA"), "lista-zestaw-startowy")
+	chk.call(shopping_list_label.text.contains("1/12") and shopping_list_label.text.contains("Karoseria hatchback") and shopping_list_label.text.contains("2500 zł"), "lista-etap1-cena")
+	chk.call(shopping_list_label.text.contains("12/12") and shopping_list_label.text.contains("Chłodnica"), "lista-wszystkie-etapy")
+	message_timer = 0.01
+	update_hud()
+	chk.call(shopping_list_panel.visible, "lista-nie-znika-sama")
+	in_car = false
+	handle_key(KEY_X)
+	chk.call(not shopping_list_open and not shopping_list_panel.visible, "lista-zamyka-X")
+	table_placed = true
+	build_step()
+	chk.call(shopping_list_open and shopping_list_panel.visible, "brak-czesci-otwiera-liste")
+	close_shopping_list()
+	# --- Półka w garażu / bagażnik / ręce ---
+	garage_shelf_items = []
+	trunk_items = []
+	clear_held()
+	carried_item = {}
+	shop_container_kind = ""
+	take_container("wozek")
+	shop_paid_items = [
+		{"id": "kola_zestaw", "nazwa": "Koła z felgami i oponami (4 szt.)", "cena": 1600, "dzial": "KOŁA I OPONY"},
+		{"id": "skrzynia_automat", "nazwa": "Skrzynia automatyczna P R N D", "cena": 1800, "dzial": "SILNIKI"},
+	]
+	rebuild_container_contents()
+	deposit_to_garage_shelf()
+	chk.call(shop_paid_items.is_empty() and garage_shelf_items.size() == 2 and garage_shelf_contents.get_child_count() == 2, "zakupy-na-polke-garazu")
+	player_pos = garage_shelf_pos + Vector3(0, -1.25, -2.3)
+	player_yaw = PI
+	pitch = -0.1
+	update_hover()
+	chk.call(str(aim_target.get("kind", "")) == "garage_shelf" and hud_tooltip.text.contains("[F] weź w ręce"), "celownik-polka-kontrolki")
+	take_from_garage_shelf()
+	chk.call(str(held_item.get("id", "")) == "skrzynia_automat" and garage_shelf_items.size() == 1 and held_node != null, "z-polki-w-rece")
+	chk.call(not take_into_hands({"id": "wosk", "nazwa": "Wosk", "cena": 90}, "z półki"), "zajete-rece-blokuja")
+	take_from_garage_shelf() # F z rzeczą w rękach odkłada ją z powrotem
+	chk.call(held_item.is_empty() and garage_shelf_items.size() == 2, "odloz-na-polke-F")
+	take_from_garage_shelf()
+	car_pos = POS_GARAGE + Vector3(0, 0, -10)
+	car_yaw = 0.0
+	player_pos = car_pos + Vector3(0, 0, 3.2)
+	player_yaw = 0.0
+	pitch = -0.15
+	update_hover()
+	chk.call(str(aim_target.get("kind", "")) == "trunk" and hud_tooltip.text.contains("Bagażnik"), "celownik-bagaznik-kontrolki")
+	deposit_paid_to_trunk()
+	chk.call(held_item.is_empty() and trunk_items.size() == 1, "z-rak-do-bagaznika")
+	update_hover()
+	chk.call(hud_tooltip.text.contains("[F] wyciągnij w ręce"), "bagaznik-wyciaganie-kontrolka")
+	take_from_trunk()
+	chk.call(str(held_item.get("id", "")) == "skrzynia_automat" and trunk_items.is_empty(), "z-bagaznika-w-rece")
+	deposit_paid_to_trunk()
+	trunk_menu()
+	chk.call(menu_open, "bagaznik-lista-menu")
+	close_menu()
+	take_from_trunk()
+	deposit_to_garage_shelf()
+	chk.call(garage_shelf_items.size() == 2 and trunk_items.is_empty(), "bagaznik-polka-przeplyw")
+	# Część w rękach montuje etap budowy w garażu.
+	take_from_garage_shelf()
+	take_from_garage_shelf() # odłóż skrzynię, weź koła poniżej
+	garage_shelf_items.reverse()
+	take_from_garage_shelf()
+	chk.call(str(held_item.get("id", "")) == "kola_zestaw", "kola-w-rekach")
+	build_stage = 3
+	parts_owned = ["kola_zestaw"]
+	tools_owned["klucz_kol"] = true
+	table_placed = true
+	player_pos = POS_GARAGE + Vector3(0, 0, -2)
+	use_held_item()
+	sequence = {}
+	chk.call(build_stage == 4 and held_item.is_empty() and not parts_owned.has("kola_zestaw"), "czesc-z-rak-montuje-etap")
+	garage_shelf_items = []
+	trunk_items = []
+	refresh_garage_shelf()
+	return_container()
+	# --- Kontrolki przy celowaniu: auto i wnętrze ---
+	in_car = false
+	player_pos = car_pos + Vector3(-3.0, 0, 0)
+	player_yaw = -PI / 2.0
+	pitch = -0.1
+	update_hover()
+	chk.call(hud_tooltip.text.contains("[F] wsiądź") and hud_tooltip.text.contains("[K] maska"), "celownik-auto-kontrolki")
+	in_car = true
+	fpp = true
+	player_yaw = 0.0
+	pitch = -0.7
+	update_hover()
+	chk.call(hud_tooltip.text.contains("Kontrolki auta") and hud_tooltip.text.contains("[I] silnik"), "celownik-kontrolki-w-aucie")
+	player_yaw = 1.2
+	pitch = -0.08
+	update_hover()
+	chk.call(hud_tooltip.text.contains("Drzwi kierowcy") and hud_tooltip.text.contains("[F] wysiądź"), "celownik-drzwi-w-aucie")
+	# --- Wsiadanie/wysiadanie z pierwszej osoby: kamera = oczy, postać ukryta ---
+	in_car = false
+	fpp = true
+	sequence = {}
+	player_pos = car_pos + Vector3(-2.6, 0, 0.6)
+	player_yaw = -PI / 2.0
+	pitch = -0.08
+	toggle_enter_car()
+	chk.call(str(sequence.get("kind", "")) == "enter", "wsiadanie-fpp-start")
+	update_sequence(0.62)
+	update_camera(0.016)
+	chk.call(not player.visible and action_prop_kind == "enter", "wsiadanie-fpp-bez-postaci-z-boku")
+	var seat_head_test: Vector3 = car_pos + ((car.get("seat_pos", Vector3(-0.39, 1.25, 0.4)) as Vector3) + Vector3(0, 0.5, 0.28)).rotated(Vector3.UP, car_yaw)
+	chk.call(camera.global_position.distance_to(seat_head_test) < 1.6, "wsiadanie-fpp-kamera-do-fotela")
+	update_sequence(0.7)
+	chk.call(in_car and not player.visible, "wsiadanie-fpp-koniec")
+	speed = 0.0
+	update_camera(0.016)
+	toggle_enter_car()
+	update_sequence(0.62)
+	update_camera(0.016)
+	chk.call(not player.visible and action_prop_kind == "enter", "wysiadanie-fpp-bez-postaci-z-boku")
+	update_sequence(0.7)
+	chk.call(not in_car and player_pos.distance_to(car_pos) > 1.8, "wysiadanie-fpp-koniec")
+	sequence = {}
 	# --- Zapis/wczytanie kompletne + sanityzacja ---
 	money = 4321
 	debt = 111
@@ -5049,6 +5831,10 @@ func run_self_test() -> void:
 	time_of_day = 21.5
 	odometer = 1234.0
 	carried_item = {"id": "spoiler", "nazwa": "Spoiler", "cena": 650, "dzial": "KAROSERIE"}
+	garage_shelf_items = [{"id": "kola_zestaw", "nazwa": "Koła", "cena": 1600, "dzial": "KOŁA I OPONY"}]
+	trunk_items = [{"id": "skrzynia_automat", "nazwa": "Skrzynia", "cena": 1800, "dzial": "SILNIKI"}]
+	held_item = {"id": "hamulce_zestaw", "nazwa": "Hamulce", "cena": 900, "dzial": "HAMULCE"}
+	shopping_list_open = true
 	save_game()
 	money = 0
 	debt = 0
@@ -5065,7 +5851,12 @@ func run_self_test() -> void:
 	chk.call(neighbor_state.has("Marek") and car_pos.distance_to(Vector3(11, 0, -7)) < 0.01 and not in_car and gear == 2, "zapis-stan-swiata")
 	chk.call(absf(odometer - 1234.0) < 0.01 and absf(time_of_day - 21.5) < 0.01, "zapis-czas-droga")
 	chk.call(str(carried_item.get("id", "")) == "spoiler", "zapis-niesiona-czesc")
+	chk.call(garage_shelf_items.size() == 1 and trunk_items.size() == 1 and str(held_item.get("id", "")) == "hamulce_zestaw" and shopping_list_open, "zapis-polka-bagaznik-rece-lista")
 	carried_item = {}
+	garage_shelf_items = []
+	trunk_items = []
+	clear_held()
+	close_shopping_list()
 	var bad := FileAccess.open("user://caredit_save.json", FileAccess.WRITE)
 	bad.store_string(JSON.stringify({"car_id": "nie_ma", "level": -5, "fuel": 9999, "money": -50, "car_color_name": "tęcza"}))
 	bad.close()
@@ -5305,6 +6096,42 @@ func setup_screenshot(which: String) -> void:
 			pitch = -0.05
 			shop_menu()
 			shot_mode = false
+		"polka":
+			# Półka w garażu z zakupami + trwała lista zakupów z iksem.
+			in_car = false
+			fpp = true
+			has_table = false
+			build_stage = 0
+			garage_shelf_items = [
+				{"id": "kola_zestaw", "nazwa": "Koła z felgami i oponami (4 szt.)", "cena": 1600, "dzial": "KOŁA I OPONY"},
+				{"id": "skrzynia_automat", "nazwa": "Skrzynia automatyczna P R N D", "cena": 1800, "dzial": "SILNIKI"},
+				{"id": "hamulce_zestaw", "nazwa": "Hamulce (tarcze i zaciski)", "cena": 900, "dzial": "HAMULCE"},
+			]
+			refresh_garage_shelf()
+			player_pos = garage_shelf_pos + Vector3(0, -1.25, -4.3)
+			player_yaw = PI
+			pitch = -0.06
+			open_shopping_list()
+			update_hover()
+			update_hud()
+			shot_mode = false
+		"wsiadanie":
+			# Środek animacji wsiadania z pierwszej osoby: ręce, drzwi, fotel.
+			in_car = false
+			fpp = true
+			car_pos = Vector3(-45, 0, 12)
+			car_yaw = 0.0
+			car_root.position = car_pos
+			car_root.rotation.y = car_yaw
+			player_pos = car_pos + Vector3(-2.6, 0, 0.6)
+			player_yaw = -PI / 2.0
+			pitch = -0.08
+			toggle_enter_car()
+			update_sequence(0.78)
+			sequence["dur"] = 999.0 # zamroź środek animacji do zrzutu
+			shot_mode = false
+			update_camera(0.016)
+			shot_mode = true
 	await get_tree().create_timer(1.2).timeout
 	await RenderingServer.frame_post_draw
 	var img := get_viewport().get_texture().get_image()

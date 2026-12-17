@@ -235,6 +235,24 @@ static func shop_items() -> Array:
 		{"id": "blacharka_lakier", "nazwa": "Blacharka i lakier grata", "cena": 600, "dzial": "KAROSERIE", "pasuje": "golfik"},
 		{"id": "zderzak_sportowy", "nazwa": "Zderzak sportowy", "cena": 750, "dzial": "KAROSERIE", "pasuje": "wszystkie auta"},
 	]
+	# Zestaw startowy i WSZYSTKIE części budowy auta też stoją fizycznie
+	# na półkach (nie tylko w menu) — gracz ma je znaleźć w sklepie.
+	wynik.append({"id": "zestaw_startowy", "nazwa": "⭐ ZESTAW STARTOWY: stół + 10 narzędzi", "cena": 650, "dzial": "NARZĘDZIA", "pasuje": "garaż (samouczek)"})
+	for part in build_parts():
+		var part_id := str(part.get("id", ""))
+		var already_on_shelf := false
+		for existing in wynik:
+			if str(existing.get("id", "")) == part_id:
+				already_on_shelf = true
+				break
+		if not already_on_shelf:
+			wynik.append({
+				"id": part_id,
+				"nazwa": str(part.get("nazwa", "")),
+				"cena": int(part.get("cena", 0)),
+				"dzial": str(part.get("dzial", "KAROSERIE")),
+				"pasuje": "budowa auta od zera",
+			})
 	for tool_id_v in TOOLS.keys():
 		var tool_id: String = str(tool_id_v)
 		var tool: Dictionary = TOOLS[tool_id]
